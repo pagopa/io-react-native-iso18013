@@ -14,8 +14,12 @@ RCT_EXTERN_METHOD(decodeIssuerSigned: (NSString *)data
                   withResolver: (RCTPromiseResolveBlock)resolve
                   withRejecter: (RCTPromiseRejectBlock)reject)
 
-RCT_EXTERN_METHOD(sign: (NSString *)data
-                  withKeyTag: (NSString *)keyTag
+RCT_EXTERN_METHOD(prepareSign1: (NSString *)data
+                  withResolver: (RCTPromiseResolveBlock)resolve
+                  withRejecter: (RCTPromiseRejectBlock)reject)
+
+RCT_EXTERN_METHOD(generateSign1: (NSString *)data
+                  withSignature: (NSString *)signature
                   withResolver: (RCTPromiseResolveBlock)resolve
                   withRejecter: (RCTPromiseRejectBlock)reject)
 

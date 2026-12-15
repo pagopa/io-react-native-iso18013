@@ -17,10 +17,16 @@ export {
   addListener,
   startEngagement,
   close,
+  prepareResponse,
   generateResponse,
   sendErrorResponse,
   sendResponse,
   setHceModalMessage,
 } from './proximity';
 
-export { type RequestedDocument, type AcceptedFields } from '../types';
+export {
+  type RequestedDocument,
+  type AcceptedFields,
+  type DataToBeSigned,
+  type Signatures,
+} from '../types';

@@ -7,6 +7,7 @@ import {
   isRequestMdl,
   parseAndPrintError,
   requestBlePermissions,
+  signWithKeyTag,
 } from '../../utils';
 import { KEYTAG, MDL_BASE64, WELL_KNOWN_CREDENTIALS } from '../mocks/proximity';
 
@@ -142,7 +143,6 @@ export const useProximityFlow = () => {
         await generateKeyIfNotExists(KEYTAG);
         const documents: Array<ISO18013_5.RequestedDocument> = [
           {
-            alias: KEYTAG,
             docType: WELL_KNOWN_CREDENTIALS.mdl,
             issuerSignedContent: mdl,
           },
@@ -152,9 +152,17 @@ export const useProximityFlow = () => {
         const acceptedFields = generateAcceptedFields(verifierRequest);
         console.log(JSON.stringify(acceptedFields));
         console.log('Accepted fields:', JSON.stringify(acceptedFields));
-        const result = await ISO18013_5.generateResponse(
+        console.log('Preparing the data to be signed');
+        const toBeSigned = await ISO18013_5.prepareResponse(
           documents,
           acceptedFields
+        );
+        console.log('Signing the data');
+        const signatures = await signWithKeyTag(toBeSigned, KEYTAG);
+        const result = await ISO18013_5.generateResponse(
+          documents,
+          acceptedFields,
+          signatures
         );
         console.log('Response generated:', result);
 

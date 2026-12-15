@@ -15,6 +15,8 @@ public enum ProximityError : LocalizedError, CustomStringConvertible {
     case nfcNotSupported
     case nfcFailedToStart
     case nfcEngagementWihtEngagementDisabled
+    case missingSignature(docType: String)
+    case invalidSignature(docType: String)
     
     public var description: String {
         switch(self) {
@@ -35,6 +37,10 @@ public enum ProximityError : LocalizedError, CustomStringConvertible {
             return "NFC HCE Not supported"
         case .nfcEngagementWihtEngagementDisabled:
             return "Performing NFC Engagement with disabled engagement"
+        case .missingSignature(let docType):
+            return "Missing device signature for document '\(docType)'"
+        case .invalidSignature(let docType):
+            return "Invalid device signature for document '\(docType)', expected an ES256 signature in raw (r||s) or DER representation"
         }
     }
     
@@ -231,100 +237,98 @@ class Proximity: @unchecked Sendable {
     }
     
     /**
-     * Generate DeviceResponse to request for data from the reader.
-     *
-     * - Parameters:
-     *   - items: json of map of [documentType: [nameSpace: [elementIdentifier: allowed]]] as String
-     *   - documents: List of documents.
-     *   - sessionTranscript: optional CBOR encoded session transcript
-     *
-     * - Returns: A CBOR-encoded DeviceResponse object
-     */
-    public func generateDeviceResponseFromJson(items: String?,
-                                               documents: [ProximityDocument]?,
-                                                         sessionTranscript: [UInt8]?) throws -> [UInt8] {
-        var decodedItems: [String: [String: [String: Bool]]]? = nil
-        if let items = items {
-            if let itemsData = items.data(using: .utf8) {
-                if let itemsJson = try? JSONDecoder().decode([String: [String: [String: Bool]]].self, from: itemsData) {
-                    decodedItems = itemsJson
-                }
-            }
-        }
-        
-        return try generateDeviceResponse(items: decodedItems, documents: documents, sessionTranscript: sessionTranscript)
-    }
-    
-    /**
-     * Generate DeviceResponse to request for data from the reader.
+     * Generate the data to be signed by an external signer (e.g. a remote HSM) for the device authentication of each document
+     * which will be included in the DeviceResponse.
+     * Each value is the CBOR encoded COSE Sig_structure of the DeviceAuthentication which must be signed with ES256 (ECDSA P-256 with SHA-256).
+     * The signatures can then be fed to ``generateDeviceResponse(items:documents:signatures:)`` with the same items and documents.
      *
      * - Parameters:
      *   - items: json of map of [documentType: [nameSpace: [elementIdentifier: allowed]]]
      *   - documents: List of documents.
-     *   - sessionTranscript: optional CBOR encoded session transcript
+     *   - sessionTranscript: CBOR encoded session transcript. When nil, the session transcript of the current proximity session is used.
      *
+     * - Returns: A map of [documentType: data to be signed]
+     */
+    public func generateDeviceAuthenticationToBeSigned(items: [String: [String: [String: Bool]]]?,
+                                                       documents: [ProximityDocument]?,
+                                                       sessionTranscript: [UInt8]?) throws -> [String: [UInt8]] {
+        let transcript = try resolveSessionTranscript(sessionTranscript)
+        
+        var toBeSigned = [String: [UInt8]]()
+        
+        try selectRequestedDocuments(items: items, documents: documents).forEach({
+            selected in
+            toBeSigned[selected.document.docType] = [UInt8](MdocAuthentication.getDeviceAuthToBeSigned(transcript: transcript, docType: selected.msoDocType))
+        })
+        
+        return toBeSigned
+    }
+    
+    /**
+     * Generate DeviceResponse to request for data from the reader using device signatures computed by an external signer
+     * over the data returned by ``generateDeviceAuthenticationToBeSigned(items:documents:sessionTranscript:)``.
+     *
+     * - Parameters:
+     *   - items: json of map of [documentType: [nameSpace: [elementIdentifier: allowed]]]
+     *   - documents: List of documents.
+     *   - signatures: map of [documentType: ES256 signature], each signature either in raw (r||s) or DER representation
+     *
+     * The session transcript is not required since it is bound to the response by the device signatures.
+     *
+     * - Throws: ``ProximityError/missingSignature(docType:)`` or ``ProximityError/invalidSignature(docType:)`` if a signature for a document to be presented is missing or malformed.
      * - Returns: A CBOR-encoded DeviceResponse object
      */
     public func generateDeviceResponse(items: [String: [String: [String: Bool]]]?,
-                                               documents: [ProximityDocument]?,
-                                               sessionTranscript: [UInt8]?) throws -> [UInt8] {
-       
-        
-        var documentsWithKeys: [String: ([UInt8], CoseKeyPrivate)] = [:]
-        
-        documents?.forEach({
-            item in
-            
-            documentsWithKeys[item.docType] =  (item.issuerSigned, item.deviceKey)
+                                       documents: [ProximityDocument]?,
+                                       signatures: [String: [UInt8]]) throws -> [UInt8] {
+        let responseDocuments = try selectRequestedDocuments(items: items, documents: documents).map({
+            selected in
+            let docType = selected.document.docType
+            guard let signature = signatures[docType] else {
+                throw ProximityError.missingSignature(docType: docType)
+            }
+            let deviceAuth: DeviceAuth
+            do {
+                deviceAuth = try MdocAuthentication.getDeviceAuthForTransferSignature(signature: Data(signature))
+            } catch {
+                throw ProximityError.invalidSignature(docType: docType)
+            }
+            return buildResponseDocument(request: selected.request, issuerSigned: selected.issuerSigned, docType: selected.msoDocType, deviceAuth: deviceAuth)
         })
         
-        
-        return try generateDeviceResponseCBOR(items: items, documents: documentsWithKeys, sessionTranscript: sessionTranscript)
-    }
-    
-    
-    private func generateDeviceResponseCBOR(
-        items: [String: [String: [String: Bool]]]?,
-        documents: [String: ([UInt8], CoseKeyPrivate)]?,
-        sessionTranscript: [UInt8]? = nil
-    ) throws -> [UInt8] {
-        
-        let transcript: SessionTranscript?
-        
-        if let sessionTranscript = sessionTranscript {
-            transcript = try SessionTranscript.init(data: sessionTranscript)
-        }
-        else {
-            transcript = nil
-        }
-        
-        let deviceResponse = try generateDeviceResponse(items: items, documents: documents, sessionTranscript: transcript)
+        let deviceResponse = DeviceResponse(version: DeviceResponse.defaultVersion,
+                                            documents: responseDocuments.isEmpty ? nil : responseDocuments,
+                                            documentErrors: nil,
+                                            status: 0)
         
         return deviceResponse.encode(options: CBOROptions())
     }
     
-    
-    
-    private func generateDeviceResponse(items: [String: [String: [String: Bool]]]?,
-                                        documents: [String: ([UInt8], CoseKeyPrivate)]?,
-                                        sessionTranscript: SessionTranscript?) throws -> DeviceResponse {
-        
-        var requestedDocuments = [Document]()
-        var docErrors = [[String: UInt64]]()
-        
-        let _sessionTranscript: SessionTranscript
-        
-        if let sessionTranscript = sessionTranscript {
-            _sessionTranscript = sessionTranscript
-        }
-        else {
+    /// Decodes the provided session transcript or, when nil, returns the session transcript of the current proximity session.
+    private func resolveSessionTranscript(_ sessionTranscript: [UInt8]?) throws -> SessionTranscript {
+        guard let sessionTranscript = sessionTranscript else {
             guard let sessionEncryption = proximityListener?.sessionEncryption else {
                 throw ProximityError.nullObject(objectName: "sessionEncryption")
             }
-            _sessionTranscript = sessionEncryption.transcript
+            return sessionEncryption.transcript
         }
-      
-        
+        guard let transcript = try SessionTranscript(data: sessionTranscript) else {
+            throw ProximityError.decodingFailed(objectName: "sessionTranscript")
+        }
+        return transcript
+    }
+    
+    /// A document which has been requested and accepted for the presentation.
+    private struct SelectedDocument {
+        let document: ProximityDocument
+        let issuerSigned: IssuerSigned
+        let msoDocType: String
+        let request: [String: [String: Bool]]
+    }
+    
+    /// Selects the documents to be presented: those whose docType is present in both `items` and `documents`.
+    private func selectRequestedDocuments(items: [String: [String: [String: Bool]]]?,
+                                          documents: [ProximityDocument]?) throws -> [SelectedDocument] {
         guard let items = items else {
             throw ProximityError.nullObject(objectName: "items")
         }
@@ -333,47 +337,30 @@ class Proximity: @unchecked Sendable {
             throw ProximityError.nullObject(objectName: "documents")
         }
         
-        try items.keys.forEach({
-            documentType in
-            
-            guard let issuerSignedWithKey = documents[documentType] else {
-                return
-            }
-            
-            let deviceKey = issuerSignedWithKey.1
-            let issuerSignedData = issuerSignedWithKey.0
-            
-            guard let issuerSigned = try IssuerSigned(data: issuerSignedData) else {
-                return
-            }
-            
-            guard let request = items[documentType] else {
-                return
-            }
-            
-            if let responseDocument = buildResponseDocument(request: request, issuerSigned: issuerSigned, deviceKey: deviceKey, sessionTranscript:  _sessionTranscript) {
-                
-                requestedDocuments.append(responseDocument)
-            }
-            else {
-                if let docType = issuerSigned.issuerAuth?.mobileSecurityObject.docType {
-                    docErrors.append([docType: UInt64(0)])
-                }
-            }
+        var documentsByDocType: [String: ProximityDocument] = [:]
+        
+        documents.forEach({
+            item in
+            documentsByDocType[item.docType] = item
         })
         
-        
-        let documentErrors: [DocumentError]? = docErrors.count == 0 ? nil : docErrors.map({ DocumentError.init(documentErrors:$0) })
-        
-        let documentsToAdd = requestedDocuments.count == 0 ? nil : requestedDocuments
-        
-        let deviceResponseToSend = DeviceResponse(version: DeviceResponse.defaultVersion,
-                                                  documents: documentsToAdd,
-                                                  documentErrors: documentErrors,
-                                                  status: 0)
-        
-        return deviceResponseToSend
-        
+        return try items.compactMap({
+            documentType, request in
+            
+            guard let document = documentsByDocType[documentType] else {
+                return nil
+            }
+            
+            guard let issuerSigned = try IssuerSigned(data: document.issuerSigned) else {
+                return nil
+            }
+            
+            guard let msoDocType = issuerSigned.issuerAuth?.mobileSecurityObject.docType else {
+                throw ProximityError.nullObject(objectName: "issuerAuth")
+            }
+            
+            return SelectedDocument(document: document, issuerSigned: issuerSigned, msoDocType: msoDocType, request: request)
+        })
     }
     
     
@@ -529,95 +516,34 @@ class Proximity: @unchecked Sendable {
     
     
     /**
-     * Builds a response document using a SessionTranscript for authentication.
-     * This method is used specifically for OID4VP flows.
+     * Builds a response document with the provided device authentication.
      *
      * - Parameters:
      *   - request: Dictionary mapping namespaces to element identifiers which want to share
      *   - issuerSigned: The issuer-signed data for the document
-     *   - deviceKey: The private key used for signing the device authentication
-     *   - sessionTranscript: The session transcript containing the handover data
+     *   - docType: The docType contained in the MSO of the document
+     *   - deviceAuth: The device authentication of the document
      *
-     * - Returns: A Document object if document creation succeeded, nil otherwise
+     * - Returns: A Document object
      */
     
     func buildResponseDocument(
         request: [String: [String: Bool]],
         issuerSigned: IssuerSigned,
-        deviceKey: CoseKeyPrivate,
-        sessionTranscript: SessionTranscript) -> Document? {
+        docType: String,
+        deviceAuth: DeviceAuth) -> Document {
             
             let (nsItemsToAdd, errors) = getRequestedValues(request: request, issuerSigned: issuerSigned)
             
-            let issuerAuthToAdd = issuerSigned.issuerAuth
             let issToAdd = IssuerSigned(issuerNameSpaces: IssuerNameSpaces(nameSpaces: nsItemsToAdd),
-                                        issuerAuth: issuerAuthToAdd)
-            var devSignedToAdd: DeviceSigned? = nil
+                                        issuerAuth: issuerSigned.issuerAuth)
             
-            guard let devAuth = try? MdocAuthentication.getDeviceAuthForTransferSignature(transcript: sessionTranscript, docType: issuerSigned.issuerAuth!.mobileSecurityObject.docType, privateKey: deviceKey) else {
-                return nil
-            }
-            
-            devSignedToAdd = DeviceSigned(deviceAuth: devAuth)
-            
-            let docToAdd = Document(docType: issuerSigned.issuerAuth!.mobileSecurityObject.docType,
-                                    issuerSigned: issToAdd,
-                                    deviceSigned: devSignedToAdd,
-                                    errors: errors)
-            
-            return docToAdd
+            return Document(docType: docType,
+                            issuerSigned: issToAdd,
+                            deviceSigned: DeviceSigned(deviceAuth: deviceAuth),
+                            errors: errors)
         }
     
-    
-    /**
-     * Builds a response document using a SessionEncryption for authentication.
-     * This method is used for traditional ISO 18013-5 flows.
-     *
-     * - Parameters:
-     *   - request: Dictionary mapping namespaces to element identifiers which want to share
-     *   - issuerSigned: The issuer-signed data for the document
-     *   - deviceKey: The private key used for signing the device authentication
-     *   - sessionEncryption: The session encryption containing keys and transcript data
-     *
-     * - Returns: A Document object if document creation succeeded, nil otherwise
-     */
-    
-    func buildResponseDocument(
-        request: [String: [String: Bool]],
-        issuerSigned: IssuerSigned,
-        deviceKey: CoseKeyPrivate,
-        sessionEncryption: SessionEncryption) -> Document? {
-            
-            let dauthMethod: DeviceAuthMethod = .deviceSignature
-            
-            let (nsItemsToAdd, errors) = getRequestedValues(request: request, issuerSigned: issuerSigned)
-            
-            let eReaderKey = sessionEncryption.sessionKeys.publicKey
-            
-            if nsItemsToAdd.count > 0 {
-                let issuerAuthToAdd = issuerSigned.issuerAuth
-                let issToAdd = IssuerSigned(issuerNameSpaces: IssuerNameSpaces(nameSpaces: nsItemsToAdd),
-                                            issuerAuth: issuerAuthToAdd)
-                var devSignedToAdd: DeviceSigned? = nil
-                let sessionTranscript = sessionEncryption.transcript
-                
-                let authKeys = CoseKeyExchange(publicKey: eReaderKey, privateKey: deviceKey)
-                let mdocAuth = MdocAuthentication(transcript: sessionTranscript, authKeys: authKeys)
-                guard let devAuth = try? mdocAuth.getDeviceAuthForTransfer(docType: issuerSigned.issuerAuth!.mobileSecurityObject.docType, dauthMethod: dauthMethod) else {
-                    return nil
-                }
-                devSignedToAdd = DeviceSigned(deviceAuth: devAuth)
-                
-                let docToAdd = Document(docType: issuerSigned.issuerAuth!.mobileSecurityObject.docType,
-                                        issuerSigned: issToAdd,
-                                        deviceSigned: devSignedToAdd,
-                                        errors: errors)
-                
-                return docToAdd
-            } else {
-                return nil
-            }
-        }
     
     class ProximityListener : @preconcurrency QrEngagementListener {
         

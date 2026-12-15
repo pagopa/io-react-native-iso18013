@@ -14,19 +14,14 @@ internal import SwiftCBOR
 
 class ProimityDocumentTests: XCTestCase {
  
-    func testConstructorWithDeviceKeyRaw() {
+    func testConstructor() {
         
         guard let documentData: [UInt8] = Data(base64Encoded: DocumentTestData.issuerSignedDocument1)?.bytes else {
             XCTFail("document data must be valid")
             return
         }
         
-        guard let deviceKeyRaw: [UInt8] = Data(base64Encoded: DocumentTestData.devicePrivateKey)?.bytes else {
-            XCTFail("device key must be valid")
-            return
-        }
-        
-        guard let document = ProximityDocument(docType: DocType.euPid.rawValue, issuerSigned: documentData, deviceKeyRaw: deviceKeyRaw) else {
+        guard let document = ProximityDocument(docType: DocType.euPid.rawValue, issuerSigned: documentData) else {
             XCTFail("document must be valid")
             return
         }
@@ -39,12 +34,7 @@ class ProimityDocumentTests: XCTestCase {
         //DocumentTestData.issuerSignedDocument1 is stored as base64. It can't be converted to bytes like this.
         let documentData: [UInt8] = Data(DocumentTestData.issuerSignedDocument1.utf8).bytes
         
-        guard let deviceKeyRaw: [UInt8] = Data(base64Encoded: DocumentTestData.devicePrivateKey)?.bytes else {
-            XCTFail("device key must be valid")
-            return
-        }
-        
-        let document = ProximityDocument(docType: DocType.euPid.rawValue, issuerSigned: documentData, deviceKeyRaw: deviceKeyRaw)
+        let document = ProximityDocument(docType: DocType.euPid.rawValue, issuerSigned: documentData)
         
         if document != nil {
             XCTFail("document must not be valid")

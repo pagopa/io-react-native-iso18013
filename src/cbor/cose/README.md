@@ -8,14 +8,28 @@ import { COSE } from '@pagopa/io-react-native-iso18013';
 
 ### Methods
 
-#### `sign`
+> [!IMPORTANT]
+> The SDK is agnostic towards the signing process: it never accesses the signing keys. A COSE-Sign1 object is created in a
+> two-step flow which lets the caller sign with any signer (e.g. a keychain key via the [`SIGNER`](../../signer/README.md) module or a remote HSM).
 
-Signs base64 encoded data using COSE (CBOR Object Signing and Encryption).
-Returns a `Promise` which resolves to a `string` containing the COSE-Sign1 object in base64 encoding or rejects with a `ModuleError` in case of failures.
+#### `prepareSign1`
+
+First step of the COSE-Sign1 creation. Takes the base64 or base64url-encoded payload and returns a `Promise` which resolves to the
+base64-encoded data to be signed or rejects with a `ModuleError` in case of failures.
+The data is the CBOR-encoded COSE `Sig_structure` (`["Signature1", protected, h'', payload]`) with the ES256 algorithm in the protected
+header, thus it must be signed with **ES256** (ECDSA P-256 with SHA-256). Signers which only sign digests must be given the SHA-256 of the decoded bytes.
+
+#### `generateSign1`
+
+Second step of the COSE-Sign1 creation. Takes the same payload passed to `prepareSign1` and the base64 or base64url-encoded signature,
+either in raw (`r||s`, 64 bytes) or DER representation. Returns a `Promise` which resolves to a `string` containing the COSE-Sign1 object,
+which includes the payload, in base64 encoding or rejects with a `ModuleError` in case of failures.
 
 ```typescript
 try {
-  const coseSign1 = await COSE.sign('base64EncodedData', 'keyTag');
+  const toBeSigned = await COSE.prepareSign1('base64EncodedData');
+  const signature = await externalSigner.signES256(toBeSigned); // e.g. a remote HSM
+  const coseSign1 = await COSE.generateSign1('base64EncodedData', signature);
 } catch (e) {
   const parsedError = COSE.ModuleErrorSchema.parse(e);
   console.log(parsedError.code, parsedError.message);
@@ -49,9 +63,8 @@ try {
 This table contains the list of error codes that can be thrown by the `COSE` module which are mapped via the `ModuleErrorCodes` type:
 | Type | Platform | Description |
 | -------------------------- | ----------- | ------------------------------------------------------------ |
-| SIGN_ERROR | Android/iOS | An error occurred while signing the data |
+| SIGN_ERROR | Android/iOS | An error occurred while preparing the data to be signed or creating the COSE-Sign1 object |
 | VERIFY_ERROR | Android/iOS | An error occurred while verifying the signature |
-| THREADING_ERROR | iOS | An error occurred while performing the sign operation in background |
 
 An error can be parsed using the `ModuleErrorSchema` with type `ModuleErrorCodes` exposed by the `COSE` module. The error can be parsed as follows:
 

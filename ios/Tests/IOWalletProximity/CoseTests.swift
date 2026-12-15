@@ -136,16 +136,17 @@ final class CoseTests: XCTestCase {
         
         let dataToSign = dataToSignString.data(using: .utf8)!
         
-        let coseObject = try! Cose.makeCoseSign1(payloadData: dataToSign, deviceKey: deviceKey, alg: .es384)
+        let toBeSigned = Cose.makeCoseSign1ToBeSigned(payloadData: dataToSign, alg: .es384)
         
-        let isValid = try? coseObject.validateCoseSign1(publicKey_x963: decodedDeviceKey.key.getx963Representation())
+        let signingKey = try! P384.Signing.PrivateKey(x963Representation: decodedDeviceKey.getx963Representation())
         
-        let coseObject1 = try! Cose.makeCoseSign1(payloadData: dataToSign, deviceKey: decodedDeviceKey, alg: .es384)
+        let signature = try! signingKey.signature(for: toBeSigned).rawRepresentation
         
-        let isValid1 = try? coseObject1.validateCoseSign1(publicKey_x963: deviceKey.key.getx963Representation())
+        let coseObject = try! Cose.makeCoseSign1(payloadData: dataToSign, signature: signature, alg: .es384)
+        
+        let isValid = try? coseObject.validateCoseSign1(publicKey_x963: deviceKey.key.getx963Representation())
         
         XCTAssert(isValid == true)
-        XCTAssert(isValid1 == true)
         
     }
     
@@ -166,20 +167,7 @@ final class CoseTests: XCTestCase {
         
         XCTAssert(decodedDeviceKey.secureEnclaveKeyID == deviceKey.secureEnclaveKeyID)
         
-        let dataToSignString = "this is test data"
-        
-        let dataToSign = dataToSignString.data(using: .utf8)!
-        
-        let coseObject = try! Cose.makeCoseSign1(payloadData: dataToSign, deviceKey: deviceKey, alg: .es256)
-        
-        let isValid = try? coseObject.validateCoseSign1(publicKey_x963: decodedDeviceKey.key.getx963Representation())
-        
-        let coseObject1 = try! Cose.makeCoseSign1(payloadData: dataToSign, deviceKey: decodedDeviceKey, alg: .es256)
-        
-        let isValid1 = try? coseObject1.validateCoseSign1(publicKey_x963: deviceKey.key.getx963Representation())
-        
-        XCTAssert(isValid == true)
-        XCTAssert(isValid1 == true)
+        XCTAssert(decodedDeviceKey.key.getx963Representation() == deviceKey.key.getx963Representation())
         
     }
     
@@ -188,10 +176,13 @@ final class CoseTests: XCTestCase {
         
         let dataToSign = dataToSignString.data(using: .utf8)!
         
-        let privateKey = CoseKeyPrivate(crv: .p256)
-        let publicKey = privateKey.key
+        let privateKey = P256.Signing.PrivateKey()
         
-        let coseObject = try! Cose.makeCoseSign1(payloadData: dataToSign, deviceKey: privateKey, alg: .es256)
+        let toBeSigned = Cose.makeCoseSign1ToBeSigned(payloadData: dataToSign, alg: .es256)
+        
+        let signature = try! privateKey.signature(for: toBeSigned).derRepresentation
+        
+        let coseObject = try! Cose.makeCoseSign1(payloadData: dataToSign, signature: signature, alg: .es256)
         
         let coseEncoded = coseObject.encode(options: CBOROptions())
         
@@ -205,7 +196,7 @@ final class CoseTests: XCTestCase {
             return
         }
         
-        guard let isValidSignature = try? coseDecoded.validateCoseSign1(publicKey_x963: publicKey.getx963Representation()) else {
+        guard let isValidSignature = try? coseDecoded.validateCoseSign1(publicKey_x963: privateKey.publicKey.x963Representation) else {
             XCTAssert(false) //validateCoseSign1 failed with exception
             return
         }

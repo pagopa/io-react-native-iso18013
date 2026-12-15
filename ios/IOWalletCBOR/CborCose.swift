@@ -14,13 +14,24 @@ import Foundation
 
 public class CborCose {
     
-    //  Sign data using provided privateKey
+    //  Compute the data to be signed by an external signer to produce a COSE-Sign1 structure of the provided payload.
+    //  The protected header contains the ES256 algorithm, thus the data must be signed with ECDSA P-256 with SHA-256.
     //  - Parameters:
-    //      - data: Data to sign
-    //      - privateKey: IOWalletCBORCoseKeyPrivate instance representing the private key choosen to sign data
+    //      - payload: Payload to be signed
+    //  - Returns: The CBOR encoded COSE Sig_structure (ToBeSigned) to be signed
+    public static func sign1ToBeSigned(payload: Data) -> Data {
+        return Cose.makeCoseSign1ToBeSigned(payloadData: payload, alg: .es256)
+    }
+    
+    //  Create a COSE-Sign1 structure with the payload included from a signature computed by an external signer
+    //  over the data returned by `sign1ToBeSigned(payload:)`.
+    //  - Parameters:
+    //      - payload: Payload which has been signed
+    //      - signature: ES256 signature either in raw (r||s) or DER representation
+    //  - Throws: An error if the signature is not a valid ECDSA P-256 signature
     //  - Returns: COSE-Sign1 structure with payload data included encoded as Data
-    public static func sign(data: Data, privateKey: IOWalletCBORCoseKeyPrivate) -> Data {
-        let cose = try! Cose.makeCoseSign1(payloadData: data, deviceKey: privateKey.coseKeyPrivate, alg: .es256)
+    public static func sign1(payload: Data, signature: Data) throws -> Data {
+        let cose = try Cose.makeCoseSign1(payloadData: payload, signature: signature, alg: .es256)
         
         return Data(cose.encode(options: CBOROptions()))
     }
@@ -35,38 +46,6 @@ public class CborCose {
         let cose = Cose.init(type: .sign1, cbor: coseCBOR!)!
         
         return (try? cose.validateCoseSign1(publicKey_x963: publicKey.getx963Representation())) ?? false
-    }
-    
-    //  Create a secure private key
-    //  - Parameters:
-    //      - curve: Elliptic Curve Name
-    //      - forceSecureEnclave: A boolean indicating if secure enclave must be used
-    //  - Returns: A IOWalletCBORCoseKeyPrivate object if creation succeeds
-    public static func createSecurePrivateKey(curve: ECCurveName = .p256, forceSecureEnclave: Bool = true) -> IOWalletCBORCoseKeyPrivate? {
-        if forceSecureEnclave {
-            if !SecureEnclave.isAvailable {
-                //throw Error(description: "secureEnclaveNotSupported")
-                return nil
-            }
-            
-            if curve != .p256 {
-                return nil
-                //throw ErrorHandler.secureEnclaveNotSupportedAlgorithm(algorithm: curve)
-            }
-        }
-        
-        if SecureEnclave.isAvailable && curve == .p256 {
-            guard let se256 = try? SecureEnclave.P256.KeyAgreement.PrivateKey() else {
-                return nil
-            }
-            
-            return IOWalletCBORCoseKeyPrivate(CoseKeyPrivate(
-                publicKeyx963Data: se256.publicKey.x963Representation,
-                secureEnclaveKeyID: se256.dataRepresentation))
-        }
-        
-        //if force is disabled and secure enclave is not available use normal key generation
-        return IOWalletCBORCoseKeyPrivate(CoseKeyPrivate(crv: curve))
     }
     
     //  Decode CBOR encoded documents (or document) to json object string
