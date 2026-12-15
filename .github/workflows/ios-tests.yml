@@ -35,6 +35,12 @@ jobs:
         run: pod install
         working-directory: example/ios
 
+      # The first simctl call blocks until the simulator runtimes are mounted, otherwise xcodebuild may not find any simulator
+      # https://github.com/actions/runner-images/issues/15247
+      - name: Load the iOS simulators
+        timeout-minutes: 5
+        run: xcrun simctl list devices > /dev/null
+
       - name: Run module unit tests
         run: |
           xcodebuild test \
