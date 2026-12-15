@@ -13,7 +13,6 @@ export const DEVICE_REQUEST_BASE64 = {
   },
   documents: [
     {
-      alias: TEST_REMOTE_KEYTAG,
       docType: 'org.iso.18013.5.1.mDL',
       issuerSignedContent: MDL_BASE64,
     },
@@ -69,7 +68,6 @@ export const DEVICE_REQUEST_BASE64URL = {
   },
   documents: [
     {
-      alias: TEST_REMOTE_KEYTAG,
       docType: 'org.iso.18013.5.1.mDL',
       issuerSignedContent: MDL_BASE64URL,
     },
@@ -119,7 +117,7 @@ export const WRONG_DOC_REQUEST = {
   documents: [
     {
       ...DEVICE_REQUEST_BASE64.documents[0]!,
-      alias: 'WRONG_KEYTAG_ALIAS',
+      issuerSignedContent: 'not a valid issuerSigned',
     },
   ],
 };
@@ -128,7 +126,7 @@ export const INCOMPLETE_DOC_REQUEST = {
   ...DEVICE_REQUEST_BASE64,
   documents: [
     {
-      alias: 'WRONG_KEYTAG_ALIAS',
+      docType: 'org.iso.18013.5.1.mDL',
     },
   ],
 };

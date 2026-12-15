@@ -1,5 +1,5 @@
-import { CBOR, COSE } from '@pagopa/io-react-native-iso18013';
-import { getPublicKey, type PublicKey } from '@pagopa/io-react-native-crypto';
+import { CBOR, COSE, SIGNER } from '@pagopa/io-react-native-iso18013';
+import { type PublicKey } from '@pagopa/io-react-native-crypto';
 import { Alert, Button, ScrollView, Text } from 'react-native';
 import {
   MDL_DOCTYPE_BASE64,
@@ -67,11 +67,18 @@ const CborScreen = () => {
 
   const handleTestSign = async (payload: string) => {
     try {
-      await generateKeyIfNotExists(SIGN_TEST_KEYTAG);
-      const key = await getPublicKey(SIGN_TEST_KEYTAG);
-      const result = await COSE.sign(payload, SIGN_TEST_KEYTAG);
+      const key = await generateKeyIfNotExists(SIGN_TEST_KEYTAG);
+      const toBeSigned = await COSE.prepareSign1(payload);
+      const signature = await SIGNER.signWithKeyTag(
+        toBeSigned,
+        SIGN_TEST_KEYTAG
+      );
+      const result = await COSE.generateSign1(payload, signature);
       console.log('✅ Sign Success\n', result);
       console.log('🔑 Public Key\n', JSON.stringify(key, null, 2));
+      if (!(await COSE.verify(result, key))) {
+        throw new Error('The generated COSE-Sign1 signature is not valid');
+      }
       Alert.alert('✅ Sign Success');
     } catch (error) {
       parseAndPrintError(

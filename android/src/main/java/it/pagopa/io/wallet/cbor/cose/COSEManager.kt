@@ -8,11 +8,15 @@ import com.upokecenter.cbor.CBORObject
 import it.pagopa.io.wallet.cbor.CborLogger
 import it.pagopa.io.wallet.cbor.extensions.isDer
 import it.pagopa.io.wallet.cbor.helper.addBcIfNeeded
+import org.bouncycastle.asn1.ASN1Integer
+import org.bouncycastle.asn1.ASN1Sequence
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo
+import org.bouncycastle.crypto.signers.PlainDSAEncoding
 import org.bouncycastle.jce.ECNamedCurveTable
 import org.bouncycastle.jce.provider.BouncyCastleProvider
 import org.bouncycastle.jce.spec.ECNamedCurveParameterSpec
 import org.bouncycastle.jce.spec.ECPublicKeySpec
+import org.bouncycastle.math.ec.custom.sec.SecP256R1Curve
 import org.json.JSONObject
 import java.math.BigInteger
 import java.security.KeyFactory
@@ -24,38 +28,44 @@ import kotlin.io.encoding.ExperimentalEncodingApi
 import org.bouncycastle.util.encoders.Base64 as B64BC
 
 /**
- * With this class you can sign every object with COSE*/
+ * With this class you can create and verify COSE-Sign1 objects.
+ * Signatures are computed by an external signer (e.g. a remote HSM), thus no signing key is ever accessed.*/
 class COSEManager {
-    //ONLY FOR TEST PURPOSE
-    private var createCOSE: CreateCOSE? = null
-
     init {
         addBcIfNeeded()
     }
 
-    @VisibleForTesting
-    internal fun withCreateCOSE(createCOSE: CreateCOSE) = apply {
-        this.createCOSE = createCOSE
-    }
-
+    /**
+     * Creates the ES256 ToBeSigned (COSE Sig_structure) of a COSE-Sign1 object for the provided payload.
+     * The returned bytes must be signed with ES256 (ECDSA P-256 with SHA-256) by an external signer and the
+     * resulting signature must be provided to [sign1] along with the same payload.
+     * @param payload the payload to be signed
+     * @return the CBOR encoded Sig_structure ["Signature1", protected, h'', payload]
+     */
     @CheckResult
-    fun signWithCOSE(
-        data: ByteArray,
-        alias: String = "pagoPaAlias",
-        isDetached: Boolean = false
-    ): SignWithCOSEResult {
-        return try {
-            if (createCOSE != null)
-                createCOSE!!.sign(data, isDetached)
-            else
-                CreateCOSE.build(alias).sign(data, isDetached)
-        } catch (e: Exception) {
-            CborLogger.e("signWithCOSE", e.toString())
-            SignWithCOSEResult.Failure(FailureReason.EXCEPTION.apply {
-                this.msg = e.message.orEmpty()
-            })
-        }
-    }
+    fun sign1ToBeSigned(payload: ByteArray): ByteArray = CBORObject.NewArray().apply {
+        Add("Signature1")
+        Add(PROTECTED_HEADER_ES256)
+        Add(byteArrayOf())
+        Add(payload)
+    }.EncodeToBytes()
+
+    /**
+     * Creates a COSE-Sign1 object from a signature computed by an external signer over the data returned by [sign1ToBeSigned].
+     * @param payload the payload which has been signed. It must be the same payload provided to [sign1ToBeSigned]
+     * @param signature the ES256 signature either in raw (r||s) or DER representation
+     * @param isDetached whether the payload must be omitted from the COSE-Sign1 object
+     * @return the CBOR encoded COSE-Sign1 object
+     * @throws IllegalArgumentException if the signature is not a valid ECDSA P-256 signature
+     */
+    @CheckResult
+    fun sign1(payload: ByteArray, signature: ByteArray, isDetached: Boolean = false): ByteArray =
+        CBORObject.NewArray().apply {
+            Add(PROTECTED_HEADER_ES256)
+            Add(CBORObject.NewMap())
+            Add(if (isDetached) CBORObject.Null else CBORObject.FromObject(payload))
+            Add(rawEcdsaP256Signature(signature))
+        }.EncodeToBytes()
 
     @VisibleForTesting
     fun algorithmFromProtectedHeader(protectedHeader: CBORObject): String {
@@ -189,6 +199,46 @@ class COSEManager {
         } catch (e: Exception) {
             CborLogger.e("verifying", e.toString())
             return false
+        }
+    }
+
+    companion object {
+        // Protected header {1: -7} (alg: ES256)
+        private val PROTECTED_HEADER_ES256: ByteArray =
+            CBORObject.NewMap().Add(1, -7).EncodeToBytes()
+
+        private const val P256_RAW_SIGNATURE_SIZE = 64
+
+        /**
+         * Converts an ECDSA P-256 signature to the raw (r||s) representation required by COSE.
+         * DER signatures are converted, raw signatures are validated and returned as they are.
+         * DER is attempted first because its parsing is strict, while a raw signature is only checked by length.
+         * @param signature the signature either in raw (r||s) or DER representation
+         * @return the raw (r||s) signature
+         * @throws IllegalArgumentException if the signature is not a valid ECDSA P-256 signature
+         */
+        @JvmStatic
+        fun rawEcdsaP256Signature(signature: ByteArray): ByteArray {
+            val n = SecP256R1Curve().order
+            if (EcSignature.isDer(signature)) {
+                val seq = ASN1Sequence.getInstance(signature)
+                val r = (seq.getObjectAt(0) as ASN1Integer).value
+                val s = (seq.getObjectAt(1) as ASN1Integer).value
+                require(r.signum() > 0 && s.signum() > 0) { "Invalid ECDSA P-256 signature" }
+                return try {
+                    PlainDSAEncoding.INSTANCE.encode(n, r, s)
+                } catch (e: IllegalArgumentException) {
+                    throw IllegalArgumentException("Invalid ECDSA P-256 signature", e)
+                }
+            }
+            require(signature.size == P256_RAW_SIGNATURE_SIZE) { "Invalid ECDSA P-256 signature" }
+            val (r, s) = try {
+                PlainDSAEncoding.INSTANCE.decode(n, signature).let { it[0] to it[1] }
+            } catch (e: IllegalArgumentException) {
+                throw IllegalArgumentException("Invalid ECDSA P-256 signature", e)
+            }
+            require(r.signum() > 0 && s.signum() > 0) { "Invalid ECDSA P-256 signature" }
+            return signature
         }
     }
 }

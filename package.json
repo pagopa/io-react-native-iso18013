@@ -1,12 +1,13 @@
 {
   "name": "@pagopa/io-react-native-iso18013",
-  "version": "0.9.1",
+  "version": "1.0.0-pre",
   "description": "React Native bridge for iso18013 methods",
   "source": "./src/index.tsx",
   "main": "./lib/module/index.js",
   "types": "./lib/typescript/src/index.d.ts",
   "exports": {
     ".": {
+      "source": "./src/index.tsx",
       "types": "./lib/typescript/src/index.d.ts",
       "default": "./lib/module/index.js"
     },

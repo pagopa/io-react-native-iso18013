@@ -26,7 +26,7 @@ class IoReactNativeIso18013: RCTEventEmitter, ISO18013Delegate {
   
   /**
    Type alias for the accepted fields during the presentation. These are the fields which the user accepted to share.
-   It can be fed to the ``IOWalletProximity.generateResponse`` function.
+   It can be fed to the ``prepareResponse`` and ``generateResponse`` functions.
    An example might be:
    `["org.iso.18013.5.1.mDL": ["org.iso.18013.5.1": ["hair_colour": true, "given_name_national_character": true, "family_name_national_character": true, "given_name": true]]]`
    */
@@ -225,12 +225,10 @@ class IoReactNativeIso18013: RCTEventEmitter, ISO18013Delegate {
   
   /**
    Parses an array of documents from the React Native bridge which doesn't have any typing to an array of ``IOWalletProximity.ProximityDocument``.
-   It checks if each element in the array has  `issuerSignedContent`, `alias` and `docType` properties in order to build a ``IOWalletProximity.ProximityDocument``, then it appens it to the array.
-   The result can be fed to ``IOWalletProximity.generateResponse``.
+   It checks if each element in the array has `issuerSignedContent` and `docType` properties in order to build a ``IOWalletProximity.ProximityDocument``, then it appens it to the array.
    - Parameters:
    - documents: An array containing documents. Each document is defined as a map containing:
    - issuerSignedContent which is a base64 or base64url encoded string representing the credential;
-   - alias which is the alias of the key used to sign the credential;
    - docType which is the document type.
    - Throws: `ParsingError`:
    - If the provided documents array do not contain a dictionary;
@@ -244,17 +242,12 @@ class IoReactNativeIso18013: RCTEventEmitter, ISO18013Delegate {
       guard let dict : [String: Any] = element as? [String: Any] else { throw ParsingError.documentsNotValid("The provided documents array element can't be parsed as a dictionary") }
       guard
         let issuerSignedContent = dict["issuerSignedContent"] as? String,
-        let alias = dict["alias"] as? String,
         let docType = dict["docType"] as? String,
         let decodedIssuerSignedContent = try? Base64Utils.decodeBase64OrBase64URL(base: issuerSignedContent)
       else {
-        throw ParsingError.documentsNotValid ("The provided issuerSignedContent is not a valid base64 or base64url or don't contain the required fields alas, doctype and issuerSignedContent")
+        throw ParsingError.documentsNotValid("The provided issuerSignedContent is not a valid base64 or base64url or don't contain the required fields doctype and issuerSignedContent")
       }
-      guard let document = ProximityDocument(
-        docType: docType,
-        issuerSigned: [UInt8](decodedIssuerSignedContent),
-        deviceKeyTag: alias
-      ) else {
+      guard let document = ProximityDocument(docType: docType, issuerSigned: [UInt8](decodedIssuerSignedContent)) else {
         throw ParsingError.documentsNotValid("The parsing for the document with docType \(docType) failed")
       }
       return document
@@ -264,7 +257,7 @@ class IoReactNativeIso18013: RCTEventEmitter, ISO18013Delegate {
   /**
    Parses a dictionary of accepted fields for the presentation from the React Native bridge which doesn't have any typing to a ``AcceptedFieldsDict`` dictionary.
    It checks if each element in the array is a dictionary where the key is a string, and the value is another dictionary. This nested dictionary has a string as its key and a boolean as its value, then it appens it to the array.
-   The result can be fed to ``IOWalletProximity.generateResponse``.
+   The result can be fed to ``prepareResponse`` and ``generateResponse``.
    - Parameters:
    - acceptedFields: A dictionary of any elements. In order to be added to the result dictionary each element must be shaped as ``AcceptedFieldsDict`` thus as [String: [String: [String: Bool]]].
    - Throws: `ParsingError` if a value doesn't has the ``AcceptedFieldsDict`` shape or the result dictionary is empty.
@@ -287,33 +280,34 @@ class IoReactNativeIso18013: RCTEventEmitter, ISO18013Delegate {
   }
   
   /**
-   Generates a response containing the documents and the fields which the user decided to present.
-   It parses the untyped ``documents`` and ``acceptedFields`` parameters and feeds them to the ``IOWalletProximity.generateDeviceResponse`` function.
-   Resolves with a base64 encoded response or rejects with an error code defined in ``ModuleErrorCodes``.
+   First step of the ISO 18013-5 response generation. The device authentication is signed by an external signer (e.g. a remote HSM).
+   Computes, for each document to be presented, the data which must be signed to produce its device authentication, bound to the session transcript of the current proximity session.
+   Resolves with a dictionary mapping each docType to the base64 encoded data to be signed or rejects with an error code defined in ``ModuleErrorCodes``.
+   The data to be signed is the CBOR encoded COSE Sig_structure of the DeviceAuthentication and must be signed with ES256 (ECDSA P-256 with SHA-256).
+   The signatures must then be fed to ``generateResponse`` along with the same documents and accepted fields.
    - Parameters:
    - documents: An array containing documents. Each document is defined as a map containing:
    - issuerSignedContent which is a base64 or base64url encoded string representing the credential;
-   - alias which is the alias of the key used to sign the credential;
    - docType which is the document type.
-   - acceptedFields: A dictionary of elements, where each element must adhere to the structure of AcceptedFieldsDict—specifically, a [String: [String: [String: Bool]]]. The outermost key represents the credential doctype. The inner dictionary contains namespaces, and for each namespace, there is another dictionary mapping requested claims to a boolean value, which indicates whether the user is willing to present the corresponding claim. Example:
+   - acceptedFields: A dictionary of elements, where each element must adhere to the structure of AcceptedFieldsDict—specifically, a `[String: [String: [String: Bool]]]`. The outermost key represents the credential doctype. The inner dictionary contains namespaces, and for each namespace, there is another dictionary mapping requested claims to a boolean value, which indicates whether the user is willing to present the corresponding claim. Example:
    
    
    {
-   "org.iso.18013.5.1.mDL": {
-   "org.iso.18013.5.1": {
-   "hair_colour": true,
-   "given_name_national_character": true,
-   "family_name_national_character": true,
-   "given_name": true,
-   }
-   }
+     "org.iso.18013.5.1.mDL": {
+       "org.iso.18013.5.1": {
+         "hair_colour": true,
+         "given_name_national_character": true,
+         "family_name_national_character": true,
+         "given_name": true,
+       }
+     }
    }
    
    - resolve: The promise to be resolved.
    - reject: The promise to be rejected.
    */
-  @objc(generateResponse:withAcceptedFields:withResolver:withRejecter:)
-  func generateResponse(
+  @objc(prepareResponse:withAcceptedFields:withResolver:withRejecter:)
+  func prepareResponse(
     documents: Array<Any>,
     acceptedFields: [AnyHashable: Any],
     resolve: @escaping RCTPromiseResolveBlock,
@@ -322,9 +316,35 @@ class IoReactNativeIso18013: RCTEventEmitter, ISO18013Delegate {
     do {
       let parsedDocuments = try parseDocuments(documents: documents)
       let items = try parseAcceptedFields(acceptedFields: acceptedFields)
-      let deviceResponse = try ISO18013.shared.generateDeviceResponse(items: items, documents: parsedDocuments, sessionTranscript: nil)
-      let strDeviceResponse = Data(deviceResponse).base64EncodedString()
-      resolve(strDeviceResponse)
+      let toBeSigned = try ISO18013.shared.generateDeviceAuthenticationToBeSigned(items: items, documents: parsedDocuments, sessionTranscript: nil)
+      resolve(toBeSigned.mapValues { Data($0).base64EncodedString() })
+    }
+    catch {
+      reject(ModuleErrorCodes.prepareResponseError.rawValue, error.localizedDescription, error)
+    }
+  }
+  
+  /**
+   Second step of the ISO 18013-5 response generation.
+   Generates a response containing the documents and the fields which the user decided to present, using the signatures computed over the data returned by ``prepareResponse``.
+   Resolves with a base64 encoded response or rejects with an error code defined in ``ModuleErrorCodes``.
+   - Parameters:
+   - documents: The same documents provided to ``prepareResponse``.
+   - acceptedFields: The same accepted fields provided to ``prepareResponse``.
+   - signatures: A dictionary mapping each docType returned by ``prepareResponse`` to the base64 or base64url encoded ES256 signature, either in raw (r||s) or DER representation.
+   - resolve: The promise to be resolved.
+   - reject: The promise to be rejected.
+   */
+  @objc(generateResponse:withAcceptedFields:withSignatures:withResolver:withRejecter:)
+  func generateResponse(
+    documents: Array<Any>,
+    acceptedFields: [AnyHashable: Any],
+    signatures: [AnyHashable: Any],
+    resolve: @escaping RCTPromiseResolveBlock,
+    reject: @escaping RCTPromiseRejectBlock
+  ){
+    do {
+      resolve(try generateSignedDeviceResponse(documents: documents, acceptedFields: acceptedFields, signatures: signatures))
     }
     catch {
       reject(ModuleErrorCodes.generateResponseError.rawValue, error.localizedDescription, error)
@@ -423,8 +443,11 @@ class IoReactNativeIso18013: RCTEventEmitter, ISO18013Delegate {
   }
   
   /**
-   Generates a CBOR encoded device response for ISO 18013-7 mDL remote presentation using OID4VP.
-   Resolves with the base64 encoded device response or rejects with an error code defined in ``ModuleErrorCodes``.
+   First step of the ISO 18013-7 mDL remote presentation using OID4VP with an external signer (e.g. a remote HSM).
+   Computes, for each document to be presented, the data which must be signed to produce its device authentication.
+   Resolves with a dictionary mapping each docType to the base64 encoded data to be signed or rejects with an error code defined in ``ModuleErrorCodes``.
+   The data to be signed is the CBOR encoded COSE Sig_structure of the DeviceAuthentication and must be signed with ES256 (ECDSA P-256 with SHA-256).
+   The signatures must then be fed to ``generateOID4VPDeviceResponse`` along with the same documents and accepted fields.
    - Parameters:
    - clientId: The client id extracted from OID4VP session.
    - responseUri: The response URI extracted from OID4VP session.
@@ -432,7 +455,6 @@ class IoReactNativeIso18013: RCTEventEmitter, ISO18013Delegate {
    - jwkThumbprint - the base64url-encoded SHA-256 thumbprint (RFC 7638) of the response encryption key, or null for an unencrypted response.
    - documents: An array containing documents. Each document is defined as a map containing:
    - issuerSignedContent which is a base64 or base64url encoded string representing the credential;
-   - alias which is the alias of the key used to sign the credential;
    - docType which is the document type.
    - acceptedFields: A dictionary of elements, where each element must adhere to the structure of AcceptedFieldsDict—specifically, a `[String: [String: [String: Bool]]]`. The outermost key represents the credential doctype. The inner dictionary contains namespaces, and for each namespace, there is another dictionary mapping requested claims to a boolean value, which indicates whether the user is willing to present the corresponding claim. Example:
    
@@ -453,8 +475,8 @@ class IoReactNativeIso18013: RCTEventEmitter, ISO18013Delegate {
    - resolve: The promise to be resolved.
    - reject: The promise to be rejected.
    */
-  @objc(generateOID4VPDeviceResponse:withResponseUri:withAuthorizationRequestNonce:withJwkThumbprint:withDocuments:withAcceptedFields:withResolver:withRejecter:)
-  func generateOID4VPDeviceResponse(
+  @objc(prepareOID4VPDeviceResponse:withResponseUri:withAuthorizationRequestNonce:withJwkThumbprint:withDocuments:withAcceptedFields:withResolver:withRejecter:)
+  func prepareOID4VPDeviceResponse(
     clientId: String,
     responseUri: String,
     authorizationRequestNonce: String,
@@ -464,31 +486,114 @@ class IoReactNativeIso18013: RCTEventEmitter, ISO18013Delegate {
     resolver resolve: RCTPromiseResolveBlock,
     rejecter reject: RCTPromiseRejectBlock
   ) {
-    
     do {
-      let thumbprintBytes = try jwkThumbprint.map {
-        let bytes = try Base64Utils.decodeBase64OrBase64URL(base: $0)
-        guard bytes.count == 32 else {
-          throw NSError(domain: "IoReactNativeIso18013", code: 0, userInfo: [
-            NSLocalizedDescriptionKey: "jwkThumbprint must contain a SHA-256 digest (32 bytes)"
-          ])
-        }
-        return [UInt8](bytes)
-      }
-      let sessionTranscript = ISO18013.shared.generateOID4VPSessionTranscriptCBOR(
+      let sessionTranscript = try generateOID4VPSessionTranscript(
         clientId: clientId,
         responseUri: responseUri,
         authorizationRequestNonce: authorizationRequestNonce,
-        jwkThumbprint: thumbprintBytes
+        jwkThumbprint: jwkThumbprint
       )
-      
-      let documentsAsProximityDocument = try parseDocuments(documents: documents)
+      let parsedDocuments = try parseDocuments(documents: documents)
       let items = try parseAcceptedFields(acceptedFields: acceptedFields)
-      let response = try ISO18013.shared.generateDeviceResponse(items: items, documents: documentsAsProximityDocument, sessionTranscript: sessionTranscript)
-      resolve(Data(response).base64EncodedString())
+      let toBeSigned = try ISO18013.shared.generateDeviceAuthenticationToBeSigned(items: items, documents: parsedDocuments, sessionTranscript: sessionTranscript)
+      resolve(toBeSigned.mapValues { Data($0).base64EncodedString() })
+    } catch {
+      reject(ModuleErrorCodes.prepareOID4VPResponseError.rawValue, error.localizedDescription, error)
+    }
+  }
+  
+  /**
+   Second step of the ISO 18013-7 mDL remote presentation using OID4VP with an external signer (e.g. a remote HSM).
+   Generates a CBOR encoded device response using the signatures computed over the data returned by ``prepareOID4VPDeviceResponse``.
+   The session transcript is not required since it is bound to the response by the signatures.
+   Resolves with the base64 encoded device response or rejects with an error code defined in ``ModuleErrorCodes``.
+   - Parameters:
+   - documents: The same documents provided to ``prepareOID4VPDeviceResponse``.
+   - acceptedFields: The same accepted fields provided to ``prepareOID4VPDeviceResponse``.
+   - signatures: A dictionary mapping each docType returned by ``prepareOID4VPDeviceResponse`` to the base64 or base64url encoded ES256 signature, either in raw (r||s) or DER representation.
+   - resolve: The promise to be resolved.
+   - reject: The promise to be rejected.
+   */
+  @objc(generateOID4VPDeviceResponse:withAcceptedFields:withSignatures:withResolver:withRejecter:)
+  func generateOID4VPDeviceResponse(
+    documents: [Any],
+    acceptedFields: [AnyHashable: Any],
+    signatures: [AnyHashable: Any],
+    resolver resolve: RCTPromiseResolveBlock,
+    rejecter reject: RCTPromiseRejectBlock
+  ) {
+    do {
+      resolve(try generateSignedDeviceResponse(documents: documents, acceptedFields: acceptedFields, signatures: signatures))
     } catch {
       reject(ModuleErrorCodes.generateOID4VPResponseError.rawValue, error.localizedDescription, error)
     }
+  }
+  
+  /**
+   Parses the untyped parameters from the React Native bridge and generates a device response with the provided external signatures.
+   - Returns: The base64 encoded device response.
+   */
+  private func generateSignedDeviceResponse(
+    documents: [Any],
+    acceptedFields: [AnyHashable: Any],
+    signatures: [AnyHashable: Any]
+  ) throws -> String {
+    let parsedDocuments = try parseDocuments(documents: documents)
+    let items = try parseAcceptedFields(acceptedFields: acceptedFields)
+    let parsedSignatures = try parseSignatures(signatures: signatures)
+    let response = try ISO18013.shared.generateDeviceResponse(items: items, documents: parsedDocuments, signatures: parsedSignatures)
+    return Data(response).base64EncodedString()
+  }
+  
+  /**
+   Generates the CBOR encoded OID4VP session transcript.
+   - Parameters:
+   - jwkThumbprint: the base64url-encoded SHA-256 thumbprint (RFC 7638) of the response encryption key, or nil for an unencrypted response.
+   - Throws: `ParsingError` if the thumbprint is not a base64 or base64url encoded SHA-256 digest.
+   - Returns: The CBOR encoded session transcript.
+   */
+  private func generateOID4VPSessionTranscript(
+    clientId: String,
+    responseUri: String,
+    authorizationRequestNonce: String,
+    jwkThumbprint: String?
+  ) throws -> [UInt8] {
+    let thumbprintBytes = try jwkThumbprint.map {
+      guard let bytes = try? Base64Utils.decodeBase64OrBase64URL(base: $0), bytes.count == 32 else {
+        throw ParsingError.jwkThumbprintNotValid("jwkThumbprint must contain a SHA-256 digest (32 bytes)")
+      }
+      return [UInt8](bytes)
+    }
+    return ISO18013.shared.generateOID4VPSessionTranscriptCBOR(
+      clientId: clientId,
+      responseUri: responseUri,
+      authorizationRequestNonce: authorizationRequestNonce,
+      jwkThumbprint: thumbprintBytes
+    )
+  }
+  
+  /**
+   Parses a dictionary of signatures from the React Native bridge which doesn't have any typing.
+   - Parameters:
+   - signatures: A dictionary mapping a docType to a base64 or base64url encoded signature.
+   - Throws: `ParsingError` if a key is not a string or a value is not a base64 or base64url encoded string.
+   - Returns: A dictionary mapping a docType to the decoded signature.
+   */
+  private func parseSignatures(signatures: [AnyHashable: Any]) throws(ParsingError) -> [String: [UInt8]] {
+    var result: [String: [UInt8]] = [:]
+    
+    for (key, value) in signatures {
+      guard let docType = key as? String else {
+        throw ParsingError.signaturesNotValid("The signatures keys must be a String")
+      }
+      guard let signature = value as? String,
+            let decodedSignature = try? Base64Utils.decodeBase64OrBase64URL(base: signature) else {
+        throw ParsingError.signaturesNotValid("The signature for docType \(docType) is not a valid base64 or base64url string")
+      }
+      result[docType] = [UInt8](decodedSignature)
+    }
+    
+    return result
   }
   
   /**
@@ -515,6 +620,8 @@ class IoReactNativeIso18013: RCTEventEmitter, ISO18013Delegate {
     case certificatesNotValid(String)
     case acceptedFieldsNotValid(String)
     case dataTransferModeNotValid(String)
+    case signaturesNotValid(String)
+    case jwkThumbprintNotValid(String)
     
     public var description: String {
       switch(self) {
@@ -525,6 +632,10 @@ class IoReactNativeIso18013: RCTEventEmitter, ISO18013Delegate {
       case .acceptedFieldsNotValid(let message):
         return message
       case .dataTransferModeNotValid(let message):
+        return message
+      case .signaturesNotValid(let message):
+        return message
+      case .jwkThumbprintNotValid(let message):
         return message
       }
     }
@@ -551,9 +662,11 @@ class IoReactNativeIso18013: RCTEventEmitter, ISO18013Delegate {
     case stopError = "STOP_ERROR"
     case sendResponseError = "SEND_RESPONSE_ERROR"
     case sendErrorResponseError = "SEND_ERROR_RESPONSE_ERROR"
+    case prepareResponseError = "PREPARE_RESPONSE_ERROR"
     case generateResponseError = "GENERATE_RESPONSE_ERROR"
     
     // ISO18013-7 related errors
+    case prepareOID4VPResponseError = "PREPARE_OID4VP_RESPONSE_ERROR"
     case generateOID4VPResponseError = "GENERATE_OID4VP_RESPONSE_ERROR"
   }
 }

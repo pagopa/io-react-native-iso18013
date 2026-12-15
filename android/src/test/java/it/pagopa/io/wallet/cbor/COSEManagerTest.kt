@@ -1,23 +1,22 @@
 package it.pagopa.io.wallet.cbor
 
 import com.upokecenter.cbor.CBORObject
-import it.pagopa.io.wallet.cbor.cose.FailureReason
 import it.pagopa.io.wallet.cbor.cose.COSEManager
-import it.pagopa.io.wallet.cbor.cose.CreateCOSE
-import it.pagopa.io.wallet.cbor.cose.SignWithCOSEResult
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
-import org.mockito.Mockito.`when`
 import org.mockito.kotlin.*
 import java.lang.IllegalArgumentException
+import java.security.KeyPair
+import java.security.KeyPairGenerator
+import java.security.Signature
+import java.security.spec.ECGenParameterSpec
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 
 class COSEManagerTest {
 
     private lateinit var coseManager: COSEManager
-    private lateinit var mockCreateCOSE: CreateCOSE
 
     private val mockCiaoSignedB64 by lazy {
         "hEOhASZBoERjaWFvWEgwRgIhAMi5+IyN8Y29HTPgpoVKpZ5C79kKgXtEphkR9SThz7heAiEA6DqFDP/v3kjziF9gVFB+zq9urCI5QffxQY6HSPR8ApA="
@@ -38,38 +37,71 @@ class COSEManagerTest {
     @Before
     fun setUp() {
         coseManager = COSEManager()
-        mockCreateCOSE = mock()
     }
 
-    private fun prepareCreateCOSEToSign(expectedResult: SignWithCOSEResult): SignWithCOSEResult {
-        val data = "test data".toByteArray()
-        val alias = "pagoPaAlias"
-        val isDetached = false
-        `when`(mockCreateCOSE.sign(eq(data), eq(isDetached))).thenReturn(expectedResult)
-        coseManager.withCreateCOSE(mockCreateCOSE)
-        return coseManager.signWithCOSE(data, alias, isDetached)
+    private fun generateKeyPair(curve: String = "secp256r1"): KeyPair =
+        KeyPairGenerator.getInstance("EC").apply {
+            initialize(ECGenParameterSpec(curve))
+        }.generateKeyPair()
+
+    private fun derSign(data: ByteArray, keyPair: KeyPair): ByteArray =
+        Signature.getInstance("SHA256withECDSA").run {
+            initSign(keyPair.private)
+            update(data)
+            sign()
+        }
+
+    @Test
+    fun `test sign1ToBeSigned creates the ES256 Sig_structure`() {
+        val payload = "test data".toByteArray()
+        val toBeSigned = CBORObject.DecodeFromBytes(coseManager.sign1ToBeSigned(payload))
+        assertEquals(4, toBeSigned.size())
+        assertEquals("Signature1", toBeSigned[0].AsString())
+        assertArrayEquals(byteArrayOf(0xA1.toByte(), 0x01, 0x26), toBeSigned[1].GetByteString())
+        assertArrayEquals(byteArrayOf(), toBeSigned[2].GetByteString())
+        assertArrayEquals(payload, toBeSigned[3].GetByteString())
     }
 
     @Test
-    fun `test signWithCOSE success`() {
-        val mockResult = SignWithCOSEResult.Success(
-            "signedData".toByteArray(),
-            "publicKey".toByteArray()
-        )
-        val result = prepareCreateCOSEToSign(mockResult)
-        assertTrue(result is SignWithCOSEResult.Success)
-        assertEquals("signedData", String((result as SignWithCOSEResult.Success).signature))
+    fun `test sign1 with DER and raw signatures is verifiable`() {
+        val payload = "test data".toByteArray()
+        val keyPair = generateKeyPair()
+        val derSignature = derSign(coseManager.sign1ToBeSigned(payload), keyPair)
+        val rawSignature = COSEManager.rawEcdsaP256Signature(derSignature)
+        assertEquals(64, rawSignature.size)
+
+        val fromDer = coseManager.sign1(payload, derSignature)
+        val fromRaw = coseManager.sign1(payload, rawSignature)
+        assertArrayEquals(fromDer, fromRaw)
+        assertTrue(coseManager.verifySign1(fromDer, keyPair.public.encoded))
+        assertFalse(coseManager.verifySign1(fromDer, generateKeyPair().public.encoded))
+
+        val cose = CBORObject.DecodeFromBytes(fromDer)
+        assertArrayEquals(payload, cose[2].GetByteString())
+        assertArrayEquals(rawSignature, cose[3].GetByteString())
     }
 
     @Test
-    fun `test signWithCOSE failure`() {
-        val mockResult = SignWithCOSEResult.Failure(FailureReason.FAIL_TO_SIGN)
-        val result = prepareCreateCOSEToSign(mockResult)
-        assertTrue(result is SignWithCOSEResult.Failure)
-        assertEquals(
-            FailureReason.FAIL_TO_SIGN.msg,
-            (result as SignWithCOSEResult.Failure).reason.msg
-        )
+    fun `test sign1 detached omits the payload`() {
+        val payload = "test data".toByteArray()
+        val signature = derSign(coseManager.sign1ToBeSigned(payload), generateKeyPair())
+        val cose = CBORObject.DecodeFromBytes(coseManager.sign1(payload, signature, isDetached = true))
+        assertTrue(cose[2].isNull)
+    }
+
+    @Test
+    fun `test sign1 with an invalid signature throws`() {
+        val payload = "test data".toByteArray()
+        listOf(
+            ByteArray(10),
+            ByteArray(64),
+            ByteArray(64) { 0xFF.toByte() },
+            derSign(payload, generateKeyPair("secp384r1"))
+        ).forEach { signature ->
+            assertThrows(IllegalArgumentException::class.java) {
+                coseManager.sign1(payload, signature)
+            }
+        }
     }
 
     @OptIn(ExperimentalEncodingApi::class)

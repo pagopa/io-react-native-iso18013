@@ -87,40 +87,51 @@ class IoReactNativeCbor: NSObject {
   }
   
   /**
-   Sign base64 encoded data with COSE and return the COSE-Sign1 object in base64 encoding.
-   Resolves with a string containing the COSE-Sign1 object in base64 encoding or rejects with an error code defined in ``ModuleErrorCodes``.
+   Computes the data to be signed by an external signer to produce a COSE-Sign1 object of the provided payload.
+   The data is the CBOR encoded COSE Sig_structure (ToBeSigned) with the ES256 algorithm in the protected header, thus it must be signed with ECDSA P-256 with SHA-256.
+   Resolves with the base64 encoded data to be signed or rejects with an error code defined in ``ModuleErrorCodes``.
    - Parameters:
      - data: The base64 or base64url encoded payload to sign.
-     - keyTag: The alias of the key to use for signing.
      - resolve: The promise to be resolved.
      - reject: The promise to be rejected.
    */
-  @objc(sign:withKeyTag:withResolver:withRejecter:)
-  func sign(
+  @objc(prepareSign1:withResolver:withRejecter:)
+  func prepareSign1(
     data: String,
-    keyTag: String,
-    resolver resolve: @escaping RCTPromiseResolveBlock,
-    rejecter reject: @escaping RCTPromiseRejectBlock
+    resolver resolve: RCTPromiseResolveBlock,
+    rejecter reject: RCTPromiseRejectBlock
   ) {
-      DispatchQueue.global().async { [weak self] in
-        guard self != nil else {
-          reject(ModuleErrorCodes.threadingError.rawValue, "Failed to perform background operation, self was deallocated", nil)
-          return
-        }
-        
-        do{
-          let buffer = try Base64Utils.decodeBase64OrBase64URL(base: data)
-          guard let coseKey = IOWalletCBORCoseKeyPrivate(crv: .p256, keyTag: keyTag) else {
-            // We don't have the exact error here as this method returns nil upon failure
-            reject(ModuleErrorCodes.signError.rawValue, "Unable to create a private key with the given keytag: \(keyTag)", nil)
-            return
-          }
-          let signedPayload = CborCose.sign(data: buffer, privateKey: coseKey)
-          resolve(signedPayload.base64EncodedString())
-      }
-      catch{
-        reject(ModuleErrorCodes.signError.rawValue, error.localizedDescription, error)
-      }
+    do {
+      let payload = try Base64Utils.decodeBase64OrBase64URL(base: data)
+      resolve(CborCose.sign1ToBeSigned(payload: payload).base64EncodedString())
+    } catch {
+      reject(ModuleErrorCodes.signError.rawValue, error.localizedDescription, error)
+    }
+  }
+  
+  /**
+   Creates a COSE-Sign1 object with the payload included from a signature computed by an external signer over the data returned by ``prepareSign1``.
+   Resolves with a string containing the COSE-Sign1 object in base64 encoding or rejects with an error code defined in ``ModuleErrorCodes``.
+   - Parameters:
+     - data: The base64 or base64url encoded payload which has been signed. It must be the same payload provided to ``prepareSign1``.
+     - signature: The base64 or base64url encoded ES256 signature either in raw (r||s) or DER representation.
+     - resolve: The promise to be resolved.
+     - reject: The promise to be rejected.
+   */
+  @objc(generateSign1:withSignature:withResolver:withRejecter:)
+  func generateSign1(
+    data: String,
+    signature: String,
+    resolver resolve: RCTPromiseResolveBlock,
+    rejecter reject: RCTPromiseRejectBlock
+  ) {
+    do {
+      let payload = try Base64Utils.decodeBase64OrBase64URL(base: data)
+      let signatureData = try Base64Utils.decodeBase64OrBase64URL(base: signature)
+      let signedPayload = try CborCose.sign1(payload: payload, signature: signatureData)
+      resolve(signedPayload.base64EncodedString())
+    } catch {
+      reject(ModuleErrorCodes.signError.rawValue, error.localizedDescription, error)
     }
   }
   
@@ -159,6 +170,5 @@ class IoReactNativeCbor: NSObject {
     case decodeIssuerSignedError = "DECODE_ISSUER_SIGNED_ERROR"
     case signError = "SIGN_ERROR"
     case verifyError = "VERIFY_ERROR"
-    case threadingError = "THREADING_ERROR"
   }
 }

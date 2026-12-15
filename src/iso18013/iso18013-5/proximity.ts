@@ -1,6 +1,11 @@
 import { NativeEventEmitter, Platform } from 'react-native';
 import { IoReactNativeIso18013 } from '..';
-import type { AcceptedFields, RequestedDocument } from '../types';
+import type {
+  AcceptedFields,
+  DataToBeSigned,
+  RequestedDocument,
+  Signatures,
+} from '../types';
 
 const eventEmitter = new NativeEventEmitter(IoReactNativeIso18013);
 
@@ -128,18 +133,42 @@ export function sendErrorResponse(code: ErrorCode): Promise<boolean> {
 }
 
 /**
- * Generates a response which can later be sent with {sendResponse} with the provided CBOR documents and the requested attributes.
- * Resolves with a base64 encoded response or rejects in case of error.
+ * First step of the response generation. The SDK doesn't sign the device authentication, which must be signed by an external signer (e.g. a remote HSM).
+ * Computes, for each document to be presented, the data which must be signed to produce its device authentication,
+ * bound to the session transcript of the current proximity session.
+ * The signatures must then be provided to {@link generateResponse} along with the same documents and accepted fields.
  * @param documents - An array of `RequestedDocument` which contains the requested data received from the `onDocumentRequestReceived` event
  * @param acceptedFields - The accepted fields which will be presented to the verifier app. See the type definition for more details.
  * @throws {ModuleError} in case of error which can be parsed with {@link ModuleErrorSchema}
- * @returns A base64 encoded response to be sent to the verifier app via `sendResponse`
+ * @returns A record mapping each docType to be presented to the base64 encoded data to be signed with ES256
  */
-export function generateResponse(
+export async function prepareResponse(
   documents: Array<RequestedDocument>,
   acceptedFields: AcceptedFields
+): Promise<DataToBeSigned> {
+  return await IoReactNativeIso18013.prepareResponse(documents, acceptedFields);
+}
+
+/**
+ * Second step of the response generation.
+ * Generates a response which can later be sent with {@link sendResponse} with the provided CBOR documents, the accepted fields
+ * and the signatures computed over the data returned by {@link prepareResponse}.
+ * @param documents - The same documents provided to {@link prepareResponse}
+ * @param acceptedFields - The same accepted fields provided to {@link prepareResponse}
+ * @param signatures - A record mapping each docType returned by {@link prepareResponse} to its base64 or base64url encoded ES256 signature, either in raw (r||s) or DER representation
+ * @throws {ModuleError} in case of error which can be parsed with {@link ModuleErrorSchema}
+ * @returns A base64 encoded response to be sent to the verifier app via `sendResponse`
+ */
+export async function generateResponse(
+  documents: Array<RequestedDocument>,
+  acceptedFields: AcceptedFields,
+  signatures: Signatures
 ): Promise<string> {
-  return IoReactNativeIso18013.generateResponse(documents, acceptedFields);
+  return await IoReactNativeIso18013.generateResponse(
+    documents,
+    acceptedFields,
+    signatures
+  );
 }
 
 /**
