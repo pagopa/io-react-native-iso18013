@@ -7,6 +7,8 @@ import java.util.UUID
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.random.Random
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import kotlin.collections.emptyList
@@ -50,8 +52,7 @@ class IoReactNativeIso18013Test {
     return a.indices.all { i ->
       val innerA = a[i]
       val innerB = b[i]
-      innerA.alias == innerB.alias &&
-        innerA.docType == innerB.docType &&
+      innerA.docType == innerB.docType &&
         innerA.issuerSignedContent.contentEquals(innerB.issuerSignedContent)
     }
   }
@@ -166,14 +167,12 @@ class IoReactNativeIso18013Test {
   fun `should parse a valid set of documents with issuerSignedContent as base64`() {
     val randomDocs = List(2) {
       val randomBytes = ByteArray(10).apply { Random.nextBytes(this) }
-      val alias = UUID.randomUUID().toString()
       val docType = UUID.randomUUID().toString()
-      DocRequested(randomBytes, alias, docType)
+      DocRequested(randomBytes, docType)
     }
     val nativeArray = JavaOnlyArray.from(
       randomDocs.map { doc ->
         JavaOnlyMap.of(
-          "alias", doc.alias,
           "docType", doc.docType,
           "issuerSignedContent", Base64.encode(doc.issuerSignedContent)
         )
@@ -188,14 +187,12 @@ class IoReactNativeIso18013Test {
   fun `should parse a valid set of documents with issuerSignedContent as base64url`() {
     val randomDocs = List(2) {
       val randomBytes = ByteArray(10).apply { Random.nextBytes(this) }
-      val alias = UUID.randomUUID().toString()
       val docType = UUID.randomUUID().toString()
-      DocRequested(randomBytes, alias, docType)
+      DocRequested(randomBytes, docType)
     }
     val nativeArray = JavaOnlyArray.from(
       randomDocs.map { doc ->
         JavaOnlyMap.of(
-          "alias", doc.alias,
           "docType", doc.docType,
           "issuerSignedContent", Base64.UrlSafe.encode(doc.issuerSignedContent)
         )
@@ -216,7 +213,7 @@ class IoReactNativeIso18013Test {
   fun `should throw an IllegalArgumentException if the document is missing the issuerSignedContent field`() {
     val nativeArray = JavaOnlyArray.from(
       listOf(
-        JavaOnlyMap.of("alias", "test", "docType", "test", "somethingElse", "test")
+        JavaOnlyMap.of("docType", "test", "somethingElse", "test")
       )
     )
     assertThrows(
@@ -230,7 +227,7 @@ class IoReactNativeIso18013Test {
   fun `should throw an IllegalArgumentException if the document issuerSignedContent field is null`() {
     val nativeArray = JavaOnlyArray.from(
       listOf(
-        JavaOnlyMap.of("alias", "test", "docType", "test", "issuerSignedContent", null)
+        JavaOnlyMap.of("docType", "test", "issuerSignedContent", null)
       )
     )
     assertThrows(
@@ -244,7 +241,7 @@ class IoReactNativeIso18013Test {
   fun `should throw an IllegalArgumentException if the document issuerSignedContent field is not a string`() {
     val nativeArray = JavaOnlyArray.from(
       listOf(
-        JavaOnlyMap.of("alias", "test", "docType", "test", "issuerSignedContent", 123)
+        JavaOnlyMap.of("docType", "test", "issuerSignedContent", 123)
       )
     )
     assertThrows(
@@ -259,55 +256,7 @@ class IoReactNativeIso18013Test {
     val nativeArray = JavaOnlyArray.from(
       listOf(
         JavaOnlyMap.of(
-          "alias", "test", "docType", "test", "issuerSignedContent", "123~"
-        )
-      )
-    )
-    assertThrows(
-      IllegalArgumentException::class.java
-    ) {
-      IoReactNativeIso18013Module.parseDocRequested(nativeArray)
-    }
-  }
-
-  @Test
-  fun `should throw an IllegalArgumentException if the document is missing the alias field`() {
-    val nativeArray = JavaOnlyArray.from(
-      listOf(
-        JavaOnlyMap.of(
-          "somethingElse", "test", "docType", "test", "issuerSignedContent", "test"
-        )
-      )
-    )
-    assertThrows(
-      IllegalArgumentException::class.java
-    ) {
-      IoReactNativeIso18013Module.parseDocRequested(nativeArray)
-    }
-  }
-
-  @Test
-  fun `should throw an IllegalArgumentException if the document alias field is null`() {
-    val nativeArray = JavaOnlyArray.from(
-      listOf(
-        JavaOnlyMap.of(
-          "alias", null, "docType", "test", "issuerSignedContent", "test"
-        )
-      )
-    )
-    assertThrows(
-      IllegalArgumentException::class.java
-    ) {
-      IoReactNativeIso18013Module.parseDocRequested(nativeArray)
-    }
-  }
-
-  @Test
-  fun `should throw an IllegalArgumentException if the document alias field not a string`() {
-    val nativeArray = JavaOnlyArray.from(
-      listOf(
-        JavaOnlyMap.of(
-          "alias", 123, "docType", "test", "issuerSignedContent", "test"
+          "docType", "test", "issuerSignedContent", "123~"
         )
       )
     )
@@ -323,7 +272,7 @@ class IoReactNativeIso18013Test {
     val nativeArray = JavaOnlyArray.from(
       listOf(
         JavaOnlyMap.of(
-          "alias", "test", "somethingElse", "test", "issuerSignedContent", "test"
+          "somethingElse", "test", "issuerSignedContent", "test"
         )
       )
     )
@@ -339,7 +288,7 @@ class IoReactNativeIso18013Test {
     val nativeArray = JavaOnlyArray.from(
       listOf(
         JavaOnlyMap.of(
-          "alias", "test", "docType", null, "issuerSignedContent", "test"
+          "docType", null, "issuerSignedContent", "test"
         )
       )
     )
@@ -355,7 +304,7 @@ class IoReactNativeIso18013Test {
     val nativeArray = JavaOnlyArray.from(
       listOf(
         JavaOnlyMap.of(
-          "alias", "test", "docType", 123, "issuerSignedContent", "test"
+          "docType", 123, "issuerSignedContent", "test"
         )
       )
     )
@@ -375,6 +324,45 @@ class IoReactNativeIso18013Test {
       IllegalArgumentException::class.java
     ) {
       IoReactNativeIso18013Module.parseDocRequested(nativeArray)
+    }
+  }
+
+  /**
+   * Tests for parseSignatures
+   */
+
+  @OptIn(ExperimentalEncodingApi::class)
+  @Test
+  fun `should parse signatures encoded as base64 and base64url`() {
+    val first = ByteArray(64).apply { Random.nextBytes(this) }
+    val second = ByteArray(64).apply { Random.nextBytes(this) }
+    val nativeMap = JavaOnlyMap.of(
+      "first", Base64.encode(first),
+      "second", Base64.UrlSafe.encode(second)
+    )
+    val result = IoReactNativeIso18013Module.parseSignatures(nativeMap)
+    assertEquals(setOf("first", "second"), result.keys)
+    assertArrayEquals(first, result["first"])
+    assertArrayEquals(second, result["second"])
+  }
+
+  @Test
+  fun `should throw an IllegalArgumentException if a signature is not a string`() {
+    val nativeMap = JavaOnlyMap.of("docType", 123)
+    assertThrows(
+      IllegalArgumentException::class.java
+    ) {
+      IoReactNativeIso18013Module.parseSignatures(nativeMap)
+    }
+  }
+
+  @Test
+  fun `should throw an IllegalArgumentException if a signature is not a valid base64 or base64url string`() {
+    val nativeMap = JavaOnlyMap.of("docType", "123~")
+    assertThrows(
+      IllegalArgumentException::class.java
+    ) {
+      IoReactNativeIso18013Module.parseSignatures(nativeMap)
     }
   }
 

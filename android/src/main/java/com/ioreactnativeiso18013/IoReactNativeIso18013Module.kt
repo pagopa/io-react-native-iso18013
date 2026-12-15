@@ -223,12 +223,14 @@ class IoReactNativeIso18013Module(reactContext: ReactApplicationContext) :
   }
 
   /**
-   * Generates a response which can later be sent with {sendResponse} with the provided
-   * CBOR documents and the requested attributes.
-   * Resolves with a base64 encoded response or rejects with an error code defined in [ModuleErrorCodes].
+   * First step of the ISO 18013-5 response generation with an external signer (e.g. a remote HSM).
+   * Generates the data to be signed for each document which will be presented, bound to the current session.
+   * Resolves with a map from each docType to the base64 encoded ES256 ToBeSigned of its DeviceAuthentication
+   * or rejects with an error code defined in [ModuleErrorCodes].
+   * Each value must be signed with ES256 (ECDSA P-256 with SHA-256) using the device key of the corresponding
+   * document and the signatures must be provided to {generateResponse}.
    * @param documents [ReadableArray] containing documents. Each document is defined as a map containing:
    * - issuerSignedContent which is a base64 or base64url encoded string representing the credential;
-   * - alias which is the alias of the key used to sign the credential;
    * - docType which is the document type.
    * @param acceptedFields A dictionary of elements, where each element must adhere to a Map<String, Map<String, Map<String,Boolean>>>.
    * The outermost key represents the credential doctype. The inner dictionary contains namespaces, and for each namespace, there is another dictionary mapping requested claims to a boolean value, which indicates whether the user is willing to present the corresponding claim. Example:
@@ -249,7 +251,7 @@ class IoReactNativeIso18013Module(reactContext: ReactApplicationContext) :
    * @param promise The promise which will be resolved in case of success or rejected in case of failure.
    */
   @ReactMethod
-  fun generateResponse(
+  fun prepareResponse(
     documents: ReadableArray, acceptedFields: ReadableMap, promise: Promise
   ) {
     try {
@@ -258,25 +260,13 @@ class IoReactNativeIso18013Module(reactContext: ReactApplicationContext) :
         // For NFC retrievals we use the session transcript received during the device connection event
         RetrievalMethod.NFC -> {
           val sessionTranscript = checkNotNull(sessionTranscript) { "Session transcript is null" }
-          createAndResolveResponse(
-            sessionTranscript = sessionTranscript,
-            documents = documents,
-            acceptedFields = acceptedFields,
-            errorCode = ModuleErrorCodes.GENERATE_RESPONSE_ERROR,
-            promise = promise
-          )
+          resolveToBeSigned(sessionTranscript, documents, acceptedFields, promise)
         }
 
         // For BLE retrievals we use the session transcript obtained from the DeviceRetrievalHelper
         RetrievalMethod.BLE -> {
           deviceRetrievalHelper?.let { drh ->
-            createAndResolveResponse(
-              sessionTranscript = drh.sessionTranscript(),
-              documents = documents,
-              acceptedFields = acceptedFields,
-              errorCode = ModuleErrorCodes.GENERATE_RESPONSE_ERROR,
-              promise = promise
-            )
+            resolveToBeSigned(drh.sessionTranscript(), documents, acceptedFields, promise)
           } ?: run {
             promise.reject(
               ModuleErrorCodes.DRH_NOT_DEFINED, message = NOT_INITIALIZED_ERROR_MESSAGE
@@ -286,10 +276,32 @@ class IoReactNativeIso18013Module(reactContext: ReactApplicationContext) :
 
         else -> {
           promise.reject(
-            ModuleErrorCodes.GENERATE_RESPONSE_ERROR, message = "Invalid retrieval method"
+            ModuleErrorCodes.PREPARE_RESPONSE_ERROR, message = "Invalid retrieval method"
           )
         }
       }
+    } catch (e: Exception) {
+      promise.reject(ModuleErrorCodes.PREPARE_RESPONSE_ERROR, message = e.message, e)
+    }
+  }
+
+  /**
+   * Second step of the ISO 18013-5 response generation.
+   * Generates a response which can later be sent with {sendResponse} with the provided CBOR documents and
+   * the requested attributes, using the signatures computed over the data returned by {prepareResponse}.
+   * Resolves with a base64 encoded response or rejects with an error code defined in [ModuleErrorCodes].
+   * @param documents the same documents provided to {prepareResponse}.
+   * @param acceptedFields the same accepted fields provided to {prepareResponse}.
+   * @param signatures a map from each docType returned by {prepareResponse} to the base64 or base64url encoded
+   * ES256 signature, either in raw (r||s) or DER representation.
+   * @param promise The promise which will be resolved in case of success or rejected in case of failure.
+   */
+  @ReactMethod
+  fun generateResponse(
+    documents: ReadableArray, acceptedFields: ReadableMap, signatures: ReadableMap, promise: Promise
+  ) {
+    try {
+      promise.resolve(generateSignedDeviceResponse(documents, acceptedFields, signatures))
     } catch (e: Exception) {
       promise.reject(ModuleErrorCodes.GENERATE_RESPONSE_ERROR, message = e.message, e)
     }
@@ -342,16 +354,18 @@ class IoReactNativeIso18013Module(reactContext: ReactApplicationContext) :
   }
 
   /**
-   * Generates a CBOR encoded device response for ISO 18013-7 mDL remote presentation using OID4VP.
-   * Resolves with the base64 encoded device response or rejects with an error code
-   * defined in [ModuleErrorCodes].
+   * First step of the ISO 18013-7 mDL remote presentation using OID4VP with an external signer (e.g. a remote HSM).
+   * Generates the data to be signed for each document which will be presented, bound to the OID4VP session.
+   * Resolves with a map from each docType to the base64 encoded ES256 ToBeSigned of its DeviceAuthentication
+   * or rejects with an error code defined in [ModuleErrorCodes].
+   * Each value must be signed with ES256 (ECDSA P-256 with SHA-256) using the device key of the corresponding
+   * document and the signatures must be provided to {generateOID4VPDeviceResponse}.
    * @param clientId the client id extracted from OID4VP session
    * @param responseUri the response URI extracted from OID4VP session
    * @param authorizationRequestNonce the authorization request nonce extracted from OID4VP session
    * @param jwkThumbprint the base64url-encoded SHA-256 thumbprint (RFC 7638) of the response encryption key, or null for an unencrypted response
    * @param documents [ReadableArray] containing documents. Each document is defined as a map containing:
    * - issuerSignedContent which is a base64 or base64url encoded string representing the credential;
-   * - alias which is the alias of the key used to sign the credential;
    * - docType which is the document type.
    * @param acceptedFields dictionary of elements, where each element must adhere to a Map<String, Map<String, Map<String,Boolean>>>.
    * The outermost key represents the credential doctype. The inner dictionary contains namespaces, and for each namespace, there is another dictionary mapping requested claims to a boolean value, which indicates whether the user is willing to present the corresponding claim. Example:
@@ -370,7 +384,7 @@ class IoReactNativeIso18013Module(reactContext: ReactApplicationContext) :
    * @param promise the promise which will be resolved in case of success or rejected in case of failure.
    */
   @ReactMethod
-  fun generateOID4VPDeviceResponse(
+  fun prepareOID4VPDeviceResponse(
     clientId: String,
     responseUri: String,
     authorizationRequestNonce: String,
@@ -384,14 +398,33 @@ class IoReactNativeIso18013Module(reactContext: ReactApplicationContext) :
       val sessionTranscript = OpenID4VP(
         clientId, responseUri, authorizationRequestNonce, thumbprintBytes
       ).createSessionTranscript()
+      resolveToBeSigned(sessionTranscript, documents, acceptedFields, promise)
+    } catch (e: Exception) {
+      promise.reject(ModuleErrorCodes.PREPARE_OID4VP_RESPONSE_ERROR, e.message, e)
+    }
+  }
 
-      createAndResolveResponse(
-        sessionTranscript = sessionTranscript,
-        documents = documents,
-        acceptedFields = acceptedFields,
-        errorCode = ModuleErrorCodes.GENERATE_OID4VP_RESPONSE_ERROR,
-        promise = promise
-      )
+  /**
+   * Second step of the ISO 18013-7 mDL remote presentation using OID4VP with an external signer (e.g. a remote HSM).
+   * Generates a CBOR encoded device response using the signatures computed over the data returned by
+   * {prepareOID4VPDeviceResponse}. The session transcript is not required since it is bound to the response
+   * by the signatures.
+   * Resolves with the base64 encoded device response or rejects with an error code defined in [ModuleErrorCodes].
+   * @param documents the same documents provided to {prepareOID4VPDeviceResponse}.
+   * @param acceptedFields the same accepted fields provided to {prepareOID4VPDeviceResponse}.
+   * @param signatures a map from each docType returned by {prepareOID4VPDeviceResponse} to the base64 or
+   * base64url encoded ES256 signature, either in raw (r||s) or DER representation.
+   * @param promise the promise which will be resolved in case of success or rejected in case of failure.
+   */
+  @ReactMethod
+  fun generateOID4VPDeviceResponse(
+    documents: ReadableArray,
+    acceptedFields: ReadableMap,
+    signatures: ReadableMap,
+    promise: Promise
+  ) {
+    try {
+      promise.resolve(generateSignedDeviceResponse(documents, acceptedFields, signatures))
     } catch (e: Exception) {
       promise.reject(ModuleErrorCodes.GENERATE_OID4VP_RESPONSE_ERROR, e.message, e)
     }
@@ -502,32 +535,43 @@ class IoReactNativeIso18013Module(reactContext: ReactApplicationContext) :
   }
 
   /**
-   * Utility function that generates the response using the ResponseGeneration from a session
-   * transcript
-   * @param sessionTranscript the session transcript to be used to generate the response
+   * Utility function that generates the data to be signed for each document from a session transcript
+   * and resolves them as a map from each docType to the base64 encoded data.
+   * @param sessionTranscript the session transcript the response is bound to
    * @param documents the documents to be included in the response
    * @param acceptedFields the accepted fields to be presented
-   * @param errorCode the error code to be used in case of error
-   * @param promise the promise which will be resolved in case of success or rejected in case of failure.
+   * @param promise the promise which will be resolved in case of success.
    */
-  private fun createAndResolveResponse(
+  private fun resolveToBeSigned(
     sessionTranscript: ByteArray,
     documents: ReadableArray,
     acceptedFields: ReadableMap,
-    errorCode: String,
     promise: Promise
   ) {
-    val docRequestedList = parseDocRequested(documents)
-    val parsedAcceptedFields = parseAcceptedFields(acceptedFields)
-    ResponseGenerator(sessionTranscript).createResponse(
-      docRequestedList, parsedAcceptedFields, object : ResponseGenerator.Response {
-        override fun onResponseGenerated(response: ByteArray) =
-          promise.resolve(Base64Utils.encodeBase64(response))
+    val toBeSigned = ResponseGenerator().deviceAuthenticationToBeSigned(
+      parseDocRequested(documents), parseAcceptedFields(acceptedFields), sessionTranscript
+    )
+    val result = Arguments.createMap()
+    toBeSigned.forEach { (docType, data) -> result.putString(docType, Base64Utils.encodeBase64(data)) }
+    promise.resolve(result)
+  }
 
-        override fun onError(message: String) {
-          promise.reject(errorCode, message)
-        }
-      })
+  /**
+   * Utility function that generates the device response from the signatures computed by an external signer.
+   * @param documents the documents to be included in the response
+   * @param acceptedFields the accepted fields to be presented
+   * @param signatures the signatures for each docType
+   * @returns the base64 encoded device response
+   */
+  private fun generateSignedDeviceResponse(
+    documents: ReadableArray,
+    acceptedFields: ReadableMap,
+    signatures: ReadableMap
+  ): String {
+    val response = ResponseGenerator().createResponse(
+      parseDocRequested(documents), parseAcceptedFields(acceptedFields), parseSignatures(signatures)
+    )
+    return Base64Utils.encodeBase64(response)
   }
 
   /**
@@ -611,12 +655,14 @@ class IoReactNativeIso18013Module(reactContext: ReactApplicationContext) :
       // ISO18013-5 related errors
       const val DRH_NOT_DEFINED = "DRH_NOT_DEFINED"
       const val START_ERROR = "START_ERROR"
+      const val PREPARE_RESPONSE_ERROR = "PREPARE_RESPONSE_ERROR"
       const val GENERATE_RESPONSE_ERROR = "GENERATE_RESPONSE_ERROR"
       const val SEND_RESPONSE_ERROR = "SEND_RESPONSE_ERROR"
       const val SEND_ERROR_RESPONSE_ERROR = "SEND_ERROR_RESPONSE_ERROR"
       const val CLOSE_ERROR = "CLOSE_ERROR"
 
       // ISO18013-7 related errors
+      const val PREPARE_OID4VP_RESPONSE_ERROR = "PREPARE_OID4VP_RESPONSE_ERROR"
       const val GENERATE_OID4VP_RESPONSE_ERROR = "GENERATE_OID4VP_RESPONSE_ERROR"
     }
 
@@ -690,7 +736,6 @@ class IoReactNativeIso18013Module(reactContext: ReactApplicationContext) :
      * in the one expected by {DocRequested}.
      * @param documents a {ReadableArray} containing documents. Each document is defined as a map containing:
      * - issuerSignedContent which is a base64 or base64url encoded string representing the credential;
-     * - alias which is the alias of the key used to sign the credential;
      * - docType which is the document type.
      * @returns an array containing a {DocRequested} object for each document in {documents}
      * @throws IllegalArgumentException if the provided document doesn't adhere to the expected format
@@ -700,11 +745,10 @@ class IoReactNativeIso18013Module(reactContext: ReactApplicationContext) :
         (0 until documents.size()).map { i ->
           val entry = documents.getMap(i)
             ?: throw IllegalArgumentException("Entry at index $i in ReadableArray is null")
-          val alias = entry.getString("alias")
           val issuerSignedContentStr = entry.getString("issuerSignedContent")
           val docType = entry.getString("docType")
 
-          if (alias == null || entry.getType("alias") != ReadableType.String || issuerSignedContentStr == null || entry.getType(
+          if (issuerSignedContentStr == null || entry.getType(
               "issuerSignedContent"
             ) != ReadableType.String || docType == null || entry.getType("docType") != ReadableType.String
           ) throw IllegalArgumentException("Unable to decode the provided documents at index $i")
@@ -712,13 +756,29 @@ class IoReactNativeIso18013Module(reactContext: ReactApplicationContext) :
           val issuerSignedContent = Base64Utils.decodeBase64AndBase64Url(issuerSignedContentStr)
 
           DocRequested(
-            issuerSignedContent, alias, docType
+            issuerSignedContent, docType
           )
         }.toTypedArray()
       } catch (e: Exception) {
         throw IllegalArgumentException("Failed to parse documents: ${e.message}", e)
       }
     }
+
+    /**
+     * Utility function which parses the signatures computed by an external signer.
+     * @param signatures a {ReadableMap} mapping each docType to a base64 or base64url encoded signature
+     * @returns a map from each docType to the decoded signature
+     * @throws IllegalArgumentException if a signature is not a base64 or base64url encoded string
+     */
+    internal fun parseSignatures(signatures: ReadableMap): Map<String, ByteArray> =
+      signatures.entryIterator.asSequence().associate { (docType, value) ->
+        val signature = (value as? String)?.let {
+          runCatching { Base64Utils.decodeBase64AndBase64Url(it) }.getOrNull()
+        } ?: throw IllegalArgumentException(
+          "The signature for docType $docType is not a valid base64 or base64url string"
+        )
+        docType to signature
+      }
 
     /**
      * Utility function to parse an array coming from the React Native Bridge into an ArrayList

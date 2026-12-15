@@ -48,11 +48,11 @@ const result = await ISO18013_7.generateOID4VPDeviceResponse(
 
 This table contains the list of error codes that can be thrown by the `SIGNER` module which are mapped via the `ModuleErrorCodes` type:
 
-| Type                    | Platform | Description                                                                    |
-| ----------------------- | -------- | ------------------------------------------------------------------------------ |
-| KEY_NOT_FOUND           | iOS      | No EC private key with the provided tag exists in the keychain                 |
-| KEY_NOT_HARDWARE_BACKED | iOS      | The private key with the provided tag is not hardware-backed                   |
-| SIGN_ERROR              | iOS      | The data is not valid base64, the key is not an EC P-256 key or signing failed |
+| Type                    | Platform    | Description                                                                    |
+| ----------------------- | ----------- | ------------------------------------------------------------------------------ |
+| KEY_NOT_FOUND           | Android/iOS | No private key with the provided tag exists                                    |
+| KEY_NOT_HARDWARE_BACKED | Android/iOS | The private key with the provided tag is not hardware-backed                   |
+| SIGN_ERROR              | Android/iOS | The data is not valid base64, the key is not an EC P-256 key or signing failed |
 
 An error can be parsed using the `ModuleErrorSchema` with type `ModuleErrorCodes` exposed by the `SIGNER` module:
 

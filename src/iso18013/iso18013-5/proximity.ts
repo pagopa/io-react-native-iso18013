@@ -137,10 +137,8 @@ export function sendErrorResponse(code: ErrorCode): Promise<boolean> {
  * Computes, for each document to be presented, the data which must be signed to produce its device authentication,
  * bound to the session transcript of the current proximity session.
  * The signatures must then be provided to {@link generateResponse} along with the same documents and accepted fields.
- * iOS only.
  * @param documents - An array of `RequestedDocument` which contains the requested data received from the `onDocumentRequestReceived` event
  * @param acceptedFields - The accepted fields which will be presented to the verifier app. See the type definition for more details.
- * @throws {Error} on Android, where this function is not supported yet
  * @throws {ModuleError} in case of error which can be parsed with {@link ModuleErrorSchema}
  * @returns A record mapping each docType to be presented to the base64 encoded data to be signed with ES256
  */
@@ -148,9 +146,6 @@ export async function prepareResponse(
   documents: Array<RequestedDocument>,
   acceptedFields: AcceptedFields
 ): Promise<DataToBeSigned> {
-  if (Platform.OS !== 'ios') {
-    throw new Error(`prepareResponse is not supported on ${Platform.OS} yet`);
-  }
   return await IoReactNativeIso18013.prepareResponse(documents, acceptedFields);
 }
 
@@ -158,11 +153,9 @@ export async function prepareResponse(
  * Second step of the response generation.
  * Generates a response which can later be sent with {@link sendResponse} with the provided CBOR documents, the accepted fields
  * and the signatures computed over the data returned by {@link prepareResponse}.
- * iOS only.
  * @param documents - The same documents provided to {@link prepareResponse}
  * @param acceptedFields - The same accepted fields provided to {@link prepareResponse}
  * @param signatures - A record mapping each docType returned by {@link prepareResponse} to its base64 or base64url encoded ES256 signature, either in raw (r||s) or DER representation
- * @throws {Error} on Android, where this function is not supported yet
  * @throws {ModuleError} in case of error which can be parsed with {@link ModuleErrorSchema}
  * @returns A base64 encoded response to be sent to the verifier app via `sendResponse`
  */
@@ -171,9 +164,6 @@ export async function generateResponse(
   acceptedFields: AcceptedFields,
   signatures: Signatures
 ): Promise<string> {
-  if (Platform.OS !== 'ios') {
-    throw new Error(`generateResponse is not supported on ${Platform.OS} yet`);
-  }
   return await IoReactNativeIso18013.generateResponse(
     documents,
     acceptedFields,

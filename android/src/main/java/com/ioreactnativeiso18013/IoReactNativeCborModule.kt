@@ -6,7 +6,6 @@ import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReadableMap
 import it.pagopa.io.wallet.cbor.cose.COSEManager
-import it.pagopa.io.wallet.cbor.cose.SignWithCOSEResult
 import it.pagopa.io.wallet.cbor.parser.CBorParser
 
 class IoReactNativeCborModule(reactContext: ReactApplicationContext) :
@@ -79,30 +78,37 @@ class IoReactNativeCborModule(reactContext: ReactApplicationContext) :
   }
 
   /**
-   * Sign base64 encoded data with COSE and return the COSE-Sign1 object in base64 encoding.
-   * Resolves with a string containing the COSE-Sign1 object in base64 encoding or rejects with an
-   * error code defined in [ModuleErrorCodes].
+   * Generates the data to be signed by an external signer (e.g. a remote HSM) in order to create a COSE-Sign1 object.
+   * Resolves with the base64 encoded ES256 ToBeSigned (COSE Sig_structure) which must be signed with ES256
+   * (ECDSA P-256 with SHA-256) or rejects with an error code defined in [ModuleErrorCodes].
+   * The signature must then be provided to {generateSign1} along with the same payload.
    * @param data the base64 or base64url encoded payload to sign
-   * @param keyTag the alias of the key to use for signing.
    */
   @ReactMethod
-  fun sign(data: String, keyTag: String, promise: Promise) {
+  fun prepareSign1(data: String, promise: Promise) {
     try {
-      val buffer = Base64Utils.decodeBase64AndBase64Url(data)
-      val result = COSEManager().signWithCOSE(
-        data = buffer,
-        alias = keyTag
-      )
-      when (result) {
-        is SignWithCOSEResult.Failure -> {
-          // We don't have a throwable to pass here from the onError callback
-          promise.reject(ModuleErrorCodes.SIGN_ERROR, result.reason.msg)
-        }
+      val payload = Base64Utils.decodeBase64AndBase64Url(data)
+      promise.resolve(Base64Utils.encodeBase64(COSEManager().sign1ToBeSigned(payload)))
+    } catch (e: Exception) {
+      promise.reject(ModuleErrorCodes.SIGN_ERROR, e.message, e)
+    }
+  }
 
-        is SignWithCOSEResult.Success -> {
-          promise.resolve(Base64Utils.encodeBase64(result.signature))
-        }
-      }
+  /**
+   * Creates a COSE-Sign1 object with the payload included from a signature computed by an external signer
+   * over the data returned by {prepareSign1}.
+   * Resolves with a string containing the COSE-Sign1 object in base64 encoding or rejects with an
+   * error code defined in [ModuleErrorCodes].
+   * @param data the base64 or base64url encoded payload which has been signed. It must be the same payload provided to {prepareSign1}.
+   * @param signature the base64 or base64url encoded ES256 signature either in raw (r||s) or DER representation.
+   */
+  @ReactMethod
+  fun generateSign1(data: String, signature: String, promise: Promise) {
+    try {
+      val payload = Base64Utils.decodeBase64AndBase64Url(data)
+      val signatureBytes = Base64Utils.decodeBase64AndBase64Url(signature)
+      val result = COSEManager().sign1(payload = payload, signature = signatureBytes)
+      promise.resolve(Base64Utils.encodeBase64(result))
     } catch (e: Exception) {
       promise.reject(ModuleErrorCodes.SIGN_ERROR, e.message, e)
     }

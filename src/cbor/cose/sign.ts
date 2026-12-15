@@ -1,5 +1,4 @@
 import type { PublicKey } from '@pagopa/io-react-native-crypto';
-import { Platform } from 'react-native';
 import { IoReactNativeCbor } from '..';
 
 /**
@@ -7,28 +6,21 @@ import { IoReactNativeCbor } from '..';
  * Computes the data to be signed, which is the CBOR encoded COSE Sig_structure of the payload with the ES256 algorithm
  * in the protected header, thus it must be signed with ECDSA P-256 with SHA-256.
  * The signature must then be provided to {@link generateSign1} along with the same payload.
- * iOS only.
  *
  * @param data - The base64 or base64url encoded payload to sign
- * @throws {Error} on Android, where this function is not supported yet
  * @throws {ModuleError} in case of failure which can be parsed with {@link ModuleErrorSchema}
  * @returns The base64 encoded data to be signed
  */
 export const prepareSign1 = async (data: string): Promise<string> => {
-  if (Platform.OS !== 'ios') {
-    throw new Error(`prepareSign1 is not supported on ${Platform.OS} yet`);
-  }
   return await IoReactNativeCbor.prepareSign1(data);
 };
 
 /**
  * Second step of the COSE-Sign1 creation.
  * Creates a COSE-Sign1 object, which includes the payload, from the signature computed over the data returned by {@link prepareSign1}.
- * iOS only.
  *
  * @param data - The same base64 or base64url encoded payload provided to {@link prepareSign1}
  * @param signature - The base64 or base64url encoded ES256 signature, either in raw (r||s) or DER representation
- * @throws {Error} on Android, where this function is not supported yet
  * @throws {ModuleError} in case of failure which can be parsed with {@link ModuleErrorSchema}
  * @returns The COSE-Sign1 object in base64 encoding
  */
@@ -36,9 +28,6 @@ export const generateSign1 = async (
   data: string,
   signature: string
 ): Promise<string> => {
-  if (Platform.OS !== 'ios') {
-    throw new Error(`generateSign1 is not supported on ${Platform.OS} yet`);
-  }
   return await IoReactNativeCbor.generateSign1(data, signature);
 };
 

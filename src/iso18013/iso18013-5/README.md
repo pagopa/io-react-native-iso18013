@@ -287,7 +287,7 @@ await ISO18013_5.startEngagement({
 
 > [!IMPORTANT]
 > The SDK is agnostic towards the signing process: it never accesses the device keys. The device authentication of each
-> document is signed by the caller with any signer (e.g. a keychain key via the [`SIGNER`](../../signer/README.md) module or a remote HSM) in a two-step flow:
+> document is signed by the caller with any signer (e.g. a hardware-backed key via the [`SIGNER`](../../signer/README.md) module or a remote HSM) in a two-step flow:
 >
 > 1. a prepare function returns, for each docType to be presented, the base64-encoded data to be signed. The data is the
 >    CBOR-encoded COSE `Sig_structure` (`["Signature1", protected, h'', DeviceAuthenticationBytes]`) which must be signed
@@ -446,7 +446,7 @@ This table contains the list of error codes that can be thrown by the `ISO18013_
 | START_ERROR               | Android/iOS | An error occurred while starting the engagement                        |
 | SEND_RESPONSE_ERROR       | Android/iOS | An error occurred while sending the response for the verifier app      |
 | SEND_ERROR_RESPONSE_ERROR | Android/iOS | An error occurred while sending the error response to the verifier app |
-| PREPARE_RESPONSE_ERROR    | iOS         | An error occurred while preparing the data to be signed                |
+| PREPARE_RESPONSE_ERROR    | Android/iOS | An error occurred while preparing the data to be signed                |
 | GENERATE_RESPONSE_ERROR   | Android/iOS | An error occurred while generating the response for the verifier app   |
 | CLOSE_ERROR               | Android     | An error occurred while closing the required resources                 |
 | EUNSPECIFIED              | Android     | Default error when no other error is specified                         |

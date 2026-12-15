@@ -10,7 +10,7 @@ import { ISO18013_7 } from '@pagopa/io-react-native-iso18013';
 
 > [!IMPORTANT]
 > The SDK is agnostic towards the signing process: it never accesses the device keys. The device authentication of each
-> document is signed by the caller with any signer (e.g. a keychain key via the [`SIGNER`](../../signer/README.md) module or a remote HSM) in a two-step flow:
+> document is signed by the caller with any signer (e.g. a hardware-backed key via the [`SIGNER`](../../signer/README.md) module or a remote HSM) in a two-step flow:
 >
 > 1. a prepare function returns, for each docType to be presented, the base64-encoded data to be signed. The data is the
 >    CBOR-encoded COSE `Sig_structure` (`["Signature1", protected, h'', DeviceAuthenticationBytes]`) which must be signed
@@ -93,7 +93,7 @@ This table contains the list of error codes that can be thrown by the `ISO18013_
 
 | Type                           | Platform    | Description                                             |
 | ------------------------------ | ----------- | ------------------------------------------------------- |
-| PREPARE_OID4VP_RESPONSE_ERROR  | iOS         | An error occurred while preparing the data to be signed |
+| PREPARE_OID4VP_RESPONSE_ERROR  | Android/iOS | An error occurred while preparing the data to be signed |
 | GENERATE_OID4VP_RESPONSE_ERROR | Android/iOS | An error occurred while generating the response         |
 
 An error can be parsed using the `ModuleErrorSchema` with type `ModuleErrorCodes` exposed by the `ISO18013_7` module. The error can be parsed as follows:

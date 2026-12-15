@@ -10,7 +10,7 @@ import { COSE } from '@pagopa/io-react-native-iso18013';
 
 > [!IMPORTANT]
 > The SDK is agnostic towards the signing process: it never accesses the signing keys. A COSE-Sign1 object is created in a
-> two-step flow which lets the caller sign with any signer (e.g. a keychain key via the [`SIGNER`](../../signer/README.md) module or a remote HSM).
+> two-step flow which lets the caller sign with any signer (e.g. a hardware-backed key via the [`SIGNER`](../../signer/README.md) module or a remote HSM).
 
 #### `prepareSign1`
 
