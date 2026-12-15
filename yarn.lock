@@ -2580,11 +2580,11 @@ __metadata:
     react: 19.1.0
     react-native: 0.81.5
     react-native-builder-bob: ^0.40.12
-    react-native-permissions: ^5.5.1
+    react-native-permissions: ^5.7.1
     react-native-qrcode-svg: ^6.3.21
     react-native-safe-area-context: ^5.7.0
     react-native-screens: ^4.24.0
-    react-native-svg: ^15.15.4
+    react-native-svg: ^15.16.2
   languageName: unknown
   linkType: soft
 
@@ -10528,9 +10528,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"react-native-permissions@npm:^5.5.1":
-  version: 5.5.1
-  resolution: "react-native-permissions@npm:5.5.1"
+"react-native-permissions@npm:^5.7.1":
+  version: 5.7.1
+  resolution: "react-native-permissions@npm:5.7.1"
   peerDependencies:
     react: "*"
     react-native: "*"
@@ -10538,7 +10538,7 @@ __metadata:
   peerDependenciesMeta:
     react-native-windows:
       optional: true
-  checksum: 09a872c7bb7299351b8fb6446125def3d4deec06738491f59fe05f1a6d7e827b3113569d2540c48358ca89e60eeca4c13e534102d61cf169465b053a552a3930
+  checksum: 35bc6c529f5a38655a34eeddefd6c2ed4e99d6de9070972110ccdc8cddac0c4019127a4871681c38f0ce7c54c491c244e10c0c6032cdcd31c413074fb7473777
   languageName: node
   linkType: hard
 
@@ -10580,17 +10580,16 @@ __metadata:
   languageName: node
   linkType: hard
 
-"react-native-svg@npm:^15.15.4":
-  version: 15.15.4
-  resolution: "react-native-svg@npm:15.15.4"
+"react-native-svg@npm:^15.16.2":
+  version: 15.16.2
+  resolution: "react-native-svg@npm:15.16.2"
   dependencies:
     css-select: ^5.1.0
     css-tree: ^1.1.3
-    warn-once: 0.1.1
   peerDependencies:
     react: "*"
     react-native: "*"
-  checksum: 6438a3e05e6da7891d9170a3e4bb4c75efa48270b2af926eb0dbf0c8f64bea659c28e008f1ceafefd157213344b54fb6b007fbce6817feed7fb9f550f015189e
+  checksum: 148884b564430dddd523a2694748dfe6ae82cb2844be9158b9923c55a60a8efc4b6d7d2e756dd301e2ecf8f7c562123e2563554a003edcb89c33362653153f52
   languageName: node
   linkType: hard
 
@@ -12447,7 +12446,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"warn-once@npm:0.1.1, warn-once@npm:^0.1.0":
+"warn-once@npm:^0.1.0":
   version: 0.1.1
   resolution: "warn-once@npm:0.1.1"
   checksum: e6a5a1f5a8dba7744399743d3cfb571db4c3947897875d4962a7c5b1bf2195ab4518c838cb4cea652e71729f21bba2e98dc75686f5fccde0fabbd894e2ed0c0d

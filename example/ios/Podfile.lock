@@ -8,7 +8,7 @@ PODS:
   - hermes-engine (0.81.5):
     - hermes-engine/Pre-built (= 0.81.5)
   - hermes-engine/Pre-built (0.81.5)
-  - IoReactNativeIso18013 (0.9.0):
+  - IoReactNativeIso18013 (0.9.1):
     - boost
     - DoubleConversion
     - fast_float
@@ -36,7 +36,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - SocketRocket
     - Yoga
-  - IoReactNativeIso18013/Tests (0.9.0):
+  - IoReactNativeIso18013/Tests (0.9.1):
     - boost
     - DoubleConversion
     - fast_float
@@ -2426,7 +2426,7 @@ PODS:
     - React-perflogger (= 0.81.5)
     - React-utils (= 0.81.5)
     - SocketRocket
-  - RNPermissions (5.5.1):
+  - RNPermissions (5.7.1):
     - boost
     - DoubleConversion
     - fast_float
@@ -2513,7 +2513,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - SocketRocket
     - Yoga
-  - RNSVG (15.15.4):
+  - RNSVG (15.16.2):
     - boost
     - DoubleConversion
     - fast_float
@@ -2539,10 +2539,10 @@ PODS:
     - ReactCodegen
     - ReactCommon/turbomodule/bridging
     - ReactCommon/turbomodule/core
-    - RNSVG/common (= 15.15.4)
+    - RNSVG/common (= 15.16.2)
     - SocketRocket
     - Yoga
-  - RNSVG/common (15.15.4):
+  - RNSVG/common (15.16.2):
     - boost
     - DoubleConversion
     - fast_float
@@ -2825,7 +2825,7 @@ SPEC CHECKSUMS:
   fmt: a40bb5bd0294ea969aaaba240a927bd33d878cdd
   glog: 5683914934d5b6e4240e497e0f4a3b42d1854183
   hermes-engine: 9f4dfe93326146a1c99eb535b1cb0b857a3cd172
-  IoReactNativeIso18013: 7f153ea0db4055d00c8de7a4d74a3d548697fd97
+  IoReactNativeIso18013: 4ebc9584dfe22422a31de80c2571c2c00ed4f61b
   OpenSSL-Universal: 9110d21982bb7e8b22a962b6db56a8aa805afde7
   pagopa-io-react-native-crypto: 8bd5ec4b5b6af1a03416f3c8267530eac9f6f724
   RCT-Folly: 846fda9475e61ec7bcbf8a3fe81edfcaeb090669
@@ -2892,9 +2892,9 @@ SPEC CHECKSUMS:
   ReactAppDependencyProvider: 1bcd3527ac0390a1c898c114f81ff954be35ed79
   ReactCodegen: 6c26f8c25d0b5ae66f86a1cce1777076ac8bcbd8
   ReactCommon: 5f0e5c09a64a2717215dd84380e1a747810406f2
-  RNPermissions: 230e5eefd6adc0962f492967290435f88107e220
+  RNPermissions: 5904a7f818d5450c3366494b5b532c0df99486ce
   RNScreens: 7f643ee0fd1407dc5085c7795460bd93da113b8f
-  RNSVG: 681be694d501c0af971615811d4f2ea9baf58966
+  RNSVG: 763ad8ba70650e0deb25635ed3f4d746739d2496
   SocketRocket: d4aabe649be1e368d1318fdf28a022d714d65748
   Yoga: 728df40394d49f3f471688747cf558158b3a3bd1
 

@@ -190,103 +190,52 @@ extension Cose: CBOREncodable {
 
 extension Cose {
     
-    /// Create a COSE-Sign1 structure according to https://datatracker.ietf.org/doc/html/rfc8152#section-4.4
+    /// Computes the COSE Sig_structure (ToBeSigned) of a COSE-Sign1 structure according to https://datatracker.ietf.org/doc/html/rfc8152#section-4.4
+    /// The returned bytes must be signed with the algorithm `alg` (e.g. ECDSA P-256 with SHA-256 for ES256).
     /// - Parameters:
     ///   - payloadData: Payload to be signed
-    ///   - deviceKey: static device private key (encoded with ANSI x.963 or stored in SE)
-    ///   - alg: The algorithm to sign with
-    /// - Returns: a detached COSE-Sign1 structure with payload data included
-    static func makeCoseSign1(payloadData: Data, deviceKey: CoseKeyPrivate, alg: Cose.VerifyAlgorithm) throws -> Cose {
-        let coseSign = try makeDetachedCoseSign1(payloadData: payloadData, deviceKey: deviceKey, alg: alg)
-        
-        return Cose(other: coseSign, payloadData: payloadData)
+    ///   - alg: The algorithm which will be used to sign
+    /// - Returns: The CBOR encoded Sig_structure to be signed
+    static func makeCoseSign1ToBeSigned(payloadData: Data, alg: Cose.VerifyAlgorithm) -> Data {
+        return Cose(type: .sign1, algorithm: alg.rawValue, payloadData: payloadData).signatureStruct!
     }
     
-    /// Create a detached COSE-Sign1 structure according to https://datatracker.ietf.org/doc/html/rfc8152#section-4.4
+    /// Create a detached COSE-Sign1 structure from a signature computed externally over the Sig_structure returned by ``makeCoseSign1ToBeSigned(payloadData:alg:)``
     /// - Parameters:
-    ///   - payloadData: Payload to be signed
-    ///   - deviceKey: static device private key (encoded with ANSI x.963 or stored in SE)
-    ///   - alg: The algorithm to sign with
+    ///   - signature: ECDSA signature either in raw (r||s) or in DER (X9.62) representation
+    ///   - alg: The algorithm used to sign
+    /// - Throws: `CryptoKitError` if the signature is not a valid ECDSA signature for `alg`
     /// - Returns: a detached COSE-Sign1 structure
-    static func makeDetachedCoseSign1(payloadData: Data, deviceKey: CoseKeyPrivate, alg: Cose.VerifyAlgorithm) throws-> Cose {
-        let coseIn = Cose(type: .sign1, algorithm: alg.rawValue, payloadData: payloadData)
-        let dataToSign = coseIn.signatureStruct!
-        let signature: Data
-        if let secKey = deviceKey.secKey {
-            signature = try computeSignatureValueSecurity(dataToSign, deviceKey: secKey, alg: alg)
-        }
-        else if let keyID = deviceKey.secureEnclaveKeyID {
-            let signingKey = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: keyID)
-            signature = (try! signingKey.signature(for: dataToSign)).rawRepresentation
-        } else {
-            signature = try computeSignatureValue(dataToSign, deviceKey_x963: deviceKey.getx963Representation(), alg: alg)
-        }
-        // return COSE_SIGN1 struct
-        return Cose(type: .sign1, algorithm: alg.rawValue, signature: signature)
+    static func makeDetachedCoseSign1(signature: Data, alg: Cose.VerifyAlgorithm) throws -> Cose {
+        return Cose(type: .sign1, algorithm: alg.rawValue, signature: try rawEcdsaSignature(signature, alg: alg))
     }
     
-    /// Generates an Elliptic Curve Digital Signature Algorithm (ECDSA) signature of the provide data over an elliptic curve. Apple Crypto implementation is used
+    /// Create a COSE-Sign1 structure with the payload included from a signature computed externally over the Sig_structure returned by ``makeCoseSign1ToBeSigned(payloadData:alg:)``
     /// - Parameters:
-    ///   - dataToSign: Data to create the signature for (payload)
-    ///   - deviceKey_x963: x963 representation of the private key
-    ///   - alg: ``MdocDataModel18013/Cose.VerifyAlgorithm``
-    /// - Returns: The signature corresponding to the data
-    public static func computeSignatureValue(_ dataToSign: Data, deviceKey_x963: Data, alg: Cose.VerifyAlgorithm) throws -> Data {
-        let sign1Value: Data
+    ///   - payloadData: Payload which has been signed
+    ///   - signature: ECDSA signature either in raw (r||s) or in DER (X9.62) representation
+    ///   - alg: The algorithm used to sign
+    /// - Throws: `CryptoKitError` if the signature is not a valid ECDSA signature for `alg`
+    /// - Returns: a COSE-Sign1 structure with payload data included
+    static func makeCoseSign1(payloadData: Data, signature: Data, alg: Cose.VerifyAlgorithm) throws -> Cose {
+        return Cose(other: try makeDetachedCoseSign1(signature: signature, alg: alg), payloadData: payloadData)
+    }
+    
+    /// Converts an ECDSA signature to the raw (r||s) representation required by COSE. DER signatures are converted, raw signatures are validated and returned as they are.
+    /// DER is attempted first because its parsing is strict, while a raw signature is only checked by length.
+    static func rawEcdsaSignature(_ signature: Data, alg: Cose.VerifyAlgorithm) throws -> Data {
         switch alg {
             case .es256:
-                let signingKey = try P256.Signing.PrivateKey(x963Representation: deviceKey_x963)
-                sign1Value = (try! signingKey.signature(for: dataToSign)).rawRepresentation
+                if let der = try? P256.Signing.ECDSASignature(derRepresentation: signature) { return der.rawRepresentation }
+                return try P256.Signing.ECDSASignature(rawRepresentation: signature).rawRepresentation
             case .es384:
-                let signingKey = try P384.Signing.PrivateKey(x963Representation: deviceKey_x963)
-                sign1Value = (try! signingKey.signature(for: dataToSign)).rawRepresentation
+                if let der = try? P384.Signing.ECDSASignature(derRepresentation: signature) { return der.rawRepresentation }
+                return try P384.Signing.ECDSASignature(rawRepresentation: signature).rawRepresentation
             case .es512:
-                let signingKey = try P521.Signing.PrivateKey(x963Representation: deviceKey_x963)
-                sign1Value = (try! signingKey.signature(for: dataToSign)).rawRepresentation
-        }
-        return sign1Value
-    }
-    
-    /// Generates an Elliptic Curve Digital Signature Algorithm (ECDSA) signature of the provide data over an elliptic curve. Apple Security implementation is used
-    /// - Parameters:
-    ///   - dataToSign: Data to create the signature for (payload)
-    ///   - deviceKey: SecKey privateKey
-    ///   - alg: ``MdocDataModel18013/Cose.VerifyAlgorithm``
-    /// - Returns: The signature corresponding to the data
-    public static func computeSignatureValueSecurity(_ dataToSign: Data, deviceKey: SecKey, alg: Cose.VerifyAlgorithm) throws -> Data {
-        
-        let signAlg: SecKeyAlgorithm
-        
-        switch(alg) {
-            case .es256:
-                signAlg = .ecdsaSignatureMessageX962SHA256
-            case .es384:
-                signAlg = .ecdsaSignatureMessageX962SHA384
-            case .es512:
-                signAlg = .ecdsaSignatureMessageX962SHA512
-        }
-        
-        
-        var error: Unmanaged<CFError>?
-        guard let signature = SecKeyCreateSignature(
-            deviceKey,
-            signAlg,
-            dataToSign as CFData,
-            &error
-        ) as Data? else {
-            throw error!.takeRetainedValue() as Error
-        }
-        
-        switch(alg) {
-            case .es256:
-                return try P256.Signing.ECDSASignature(derRepresentation: signature).rawRepresentation
-            case .es384:
-                return try P384.Signing.ECDSASignature(derRepresentation: signature).rawRepresentation
-            case .es512:
-                return try P521.Signing.ECDSASignature(derRepresentation: signature).rawRepresentation
+                if let der = try? P521.Signing.ECDSASignature(derRepresentation: signature) { return der.rawRepresentation }
+                return try P521.Signing.ECDSASignature(rawRepresentation: signature).rawRepresentation
         }
     }
-    
     
     /// Validate (verify) a detached COSE-Sign1 structure according to https://datatracker.ietf.org/doc/html/rfc8152#section-4.4
     /// - Parameters:

@@ -16,6 +16,7 @@ const ModuleErrorCodesSchema = z.enum([
   'START_ERROR',
   'SEND_RESPONSE_ERROR',
   'SEND_ERROR_RESPONSE_ERROR',
+  'PREPARE_RESPONSE_ERROR', // iOS only
   'GENERATE_RESPONSE_ERROR',
   'CLOSE_ERROR', // Android only
   'EUNSPECIFIED', // Android only default when no other error is specified

@@ -6,69 +6,32 @@
 //
 
 import Foundation
-import CryptoKit
 internal import SwiftCBOR
 
 /// The security objective of mdoc authentication is to prevent cloning of the mdoc and to mitigate man in the middle attacks.
-/// Currently the mdoc side is implemented (generation of device-auth)
-/// Initialized from the session transcript object, the device private key and the reader ephemeral public key 
-
+/// Currently the mdoc side is implemented (generation of device-auth) with device signature only.
+/// The device signature is computed by an external signer: this library only computes the data to be signed and assembles the ``DeviceAuth`` from the signature.
 struct MdocAuthentication {
-	
-    let transcript: SessionTranscript
-    let authKeys: CoseKeyExchange
-    var sessionTranscriptBytes: [UInt8] { transcript.toCBOR(options: CBOROptions()).taggedEncoded.encode(options: CBOROptions()) }
-	
-	public init(transcript: SessionTranscript, authKeys: CoseKeyExchange) {
-		self.transcript = transcript
-		self.authKeys = authKeys
-	}
-
-	/// Calculate the ephemeral MAC key, by performing ECKA-DH (Elliptic Curve Key Agreement Algorithm – Diffie-Hellman)
-	/// The inputs shall be the SDeviceKey.Priv and EReaderKey.Pub for the mdoc and EReaderKey.Priv and SDeviceKey.Pub for the mdoc reader.
-    func makeMACKeyAggrementAndDeriveKey(deviceAuth: DeviceAuthentication) throws -> SymmetricKey? {
-        
-        if authKeys.privateKey.secKey != nil {
-            guard let sharedKey = authKeys.makeEckaDHAgreementSecurity() else {
-                return nil
-            }
-            
-            let symmetricKey = SessionEncryption.HMACKeyDerivationFunction(sharedSecret: sharedKey, salt: sessionTranscriptBytes, info: "EMacKey".data(using: .utf8)!)
-            
-            return symmetricKey
-        }
-        
-        
-        guard let sharedKey = authKeys.makeEckaDHAgreement(inSecureEnclave: authKeys.privateKey.secureEnclaveKeyID != nil) else {
-            return nil
-        }
-		let symmetricKey = try SessionEncryption.HMACKeyDerivationFunction(sharedSecret: sharedKey, salt: sessionTranscriptBytes, info: "EMacKey".data(using: .utf8)!)
-		return symmetricKey
-	}
-	
-	/// Generate a ``DeviceAuth`` structure used for mdoc-authentication
-	/// - Parameters:
-	///   - docType: docType of the document to authenticate
-	///   - deviceNameSpacesRawData: device-name spaces raw data. Usually is a CBOR-encoded empty dictionary
-	///   - bUseDeviceSign: Specify true for device authentication (false is default)
-	/// - Returns: DeviceAuth instance
-    public func getDeviceAuthForTransfer(docType: String, deviceNameSpacesRawData: [UInt8] = [0xA0], dauthMethod: DeviceAuthMethod) throws -> DeviceAuth? {
-        if dauthMethod == .deviceSignature {
-            return try MdocAuthentication.getDeviceAuthForTransferSignature(transcript: transcript, docType: docType, deviceNameSpacesRawData: deviceNameSpacesRawData, privateKey: authKeys.privateKey)
-        } else {
-            let da = DeviceAuthentication(sessionTranscript: transcript, docType: docType, deviceNameSpacesRawData: deviceNameSpacesRawData)
-            let contentBytes = da.toCBOR(options: CBOROptions()).taggedEncoded.encode(options: CBOROptions())
-           
-            guard let symmetricKey = try self.makeMACKeyAggrementAndDeriveKey(deviceAuth: da) else { return nil}
-            let coseRes: Cose = Cose.makeDetachedCoseMac0(payloadData: Data(contentBytes), key: symmetricKey, alg: .hmac256)
-            return DeviceAuth(coseMacOrSignature: coseRes)
-        }
-    }
     
-    public static func getDeviceAuthForTransferSignature(transcript: SessionTranscript, docType: String, deviceNameSpacesRawData: [UInt8] = [0xA0], privateKey: CoseKeyPrivate) throws -> DeviceAuth? {
+    /// Computes the bytes which must be signed (COSE Sig_structure) to produce the ``DeviceAuth`` device signature with an external signer.
+    /// The signature must be computed with ES256 (ECDSA P-256 with SHA-256) over the returned bytes.
+    /// - Parameters:
+    ///   - transcript: The session transcript
+    ///   - docType: docType of the document to authenticate
+    ///   - deviceNameSpacesRawData: device-name spaces raw data. Usually is a CBOR-encoded empty dictionary
+    /// - Returns: The CBOR encoded Sig_structure to be signed
+    static func getDeviceAuthToBeSigned(transcript: SessionTranscript, docType: String, deviceNameSpacesRawData: [UInt8] = [0xA0]) -> Data {
         let da = DeviceAuthentication(sessionTranscript: transcript, docType: docType, deviceNameSpacesRawData: deviceNameSpacesRawData)
         let contentBytes = da.toCBOR(options: CBOROptions()).taggedEncoded.encode(options: CBOROptions())
-        let coseRes: Cose = try Cose.makeDetachedCoseSign1(payloadData: Data(contentBytes), deviceKey: privateKey, alg: .es256)
-        return DeviceAuth(coseMacOrSignature: coseRes)
+        return Cose.makeCoseSign1ToBeSigned(payloadData: Data(contentBytes), alg: .es256)
+    }
+    
+    /// Generates a ``DeviceAuth`` structure from an ES256 signature computed externally over the bytes returned by ``getDeviceAuthToBeSigned(transcript:docType:deviceNameSpacesRawData:)``
+    /// - Parameters:
+    ///   - signature: ECDSA P-256 signature either in raw (r||s) or in DER representation
+    /// - Throws: An error if the signature is not a valid ECDSA P-256 signature
+    /// - Returns: DeviceAuth instance
+    static func getDeviceAuthForTransferSignature(signature: Data) throws -> DeviceAuth {
+        return DeviceAuth(coseMacOrSignature: try Cose.makeDetachedCoseSign1(signature: signature, alg: .es256))
     }
 }

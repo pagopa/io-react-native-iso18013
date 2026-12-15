@@ -10,17 +10,22 @@ npm install @pagopa/io-react-native-iso18013
 
 ## Usage
 
-This library includes two native modules for both iOS and Android:
+This library includes three native modules for both iOS and Android:
 
 - [IoReactNativeIso18013](src/iso18013/iso18013-5/proximity.ts) for ISO 18013-5 and ISO 18013-7 implementations;
-- [IoReactNativeCbor](src/cbor/index.ts) for CBOR and COSE implementations.
+- [IoReactNativeCbor](src/cbor/index.ts) for CBOR and COSE implementations;
+- [IoReactNativeSigner](src/signer/native.ts) for the optional hardware-backed key signer.
 
 On the javascript side, the library exposes the following modules:
 
 - [ISO18013-5](src/iso18013/iso18013-5/README.md): Proximity presentation according to the ISO 18013-5 standard which is part of the `IoReactNativeIso18013` module;
 - [ISO18013-7](src/iso18013/iso18013-7/README.md): Remote presentation according to the ISO 18013-7 standard which is part of the `IoReactNativeIso18013` module;
 - [CBOR](src/cbor/cbor/README.md): Decoding of CBOR data into readable objects which is part of the `IoReactNativeCbor` module;
-- [COSE](src/cbor/cose/README.md): Management of COSE verify and sign operations which is part of the `IoReactNativeCbor` module.
+- [COSE](src/cbor/cose/README.md): Management of COSE verify and sign operations which is part of the `IoReactNativeCbor` module;
+- [SIGNER](src/signer/README.md): Optional ES256 signer which uses a hardware-backed key, which is part of the `IoReactNativeSigner` module.
+
+The library is agnostic towards the signing process: the `ISO18013_5`, `ISO18013_7` and `COSE` modules return the data to be signed and
+build their output from the signatures provided by the caller, which can be computed by any signer (e.g. the `SIGNER` module or a remote HSM).
 
 ## Tests
 

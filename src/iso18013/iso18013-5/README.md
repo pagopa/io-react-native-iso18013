@@ -285,9 +285,22 @@ await ISO18013_5.startEngagement({
 });
 ```
 
-#### `generateResponse`
+> [!IMPORTANT]
+> The SDK is agnostic towards the signing process: it never accesses the device keys. The device authentication of each
+> document is signed by the caller with any signer (e.g. a keychain key via the [`SIGNER`](../../signer/README.md) module or a remote HSM) in a two-step flow:
+>
+> 1. a prepare function returns, for each docType to be presented, the base64-encoded data to be signed. The data is the
+>    CBOR-encoded COSE `Sig_structure` (`["Signature1", protected, h'', DeviceAuthenticationBytes]`) which must be signed
+>    with **ES256** (ECDSA P-256 with SHA-256) by the key bound to the credential (the MSO `deviceKey`). Signers which only
+>    sign digests must be given the SHA-256 of the decoded bytes;
+> 2. a generate function builds the response from a record mapping each docType to its base64 or base64url-encoded signature,
+>    either in raw (`r||s`, 64 bytes) or DER representation. A missing or malformed signature makes the call fail.
+>    The signature is not verified against the MSO `deviceKey`.
 
-Generates a response that will be sent to the verifier app containing the requested documents.
+#### `prepareResponse`
+
+First step of the response generation. Returns a record mapping each docType to be presented to the base64-encoded data to be signed,
+bound to the session transcript of the current proximity session. It must be called after the `onDocumentRequestReceived` event.
 
 ```typescript
 import { ISO18013_5 } from '@pagopa/io-react-native-iso18013';
@@ -295,7 +308,6 @@ import { ISO18013_5 } from '@pagopa/io-react-native-iso18013';
 const documents = [
   {
     issuerSignedContent: 'base64url-or-base64-encoded-content',
-    alias: 'key-alias',
     docType: 'docType',
   },
 ];
@@ -311,7 +323,27 @@ const acceptedFields = {
   },
 };
 
-const response = await ISO18013_5.generateResponse(documents, acceptedFields);
+const toBeSigned = await ISO18013_5.prepareResponse(documents, acceptedFields);
+```
+
+#### `generateResponse`
+
+Second step of the response generation. Generates a response that will be sent to the verifier app containing the requested documents.
+It requires the same documents and accepted fields passed to `prepareResponse`, plus the signatures computed over the data it returned.
+
+```typescript
+import { ISO18013_5 } from '@pagopa/io-react-native-iso18013';
+
+const signatures: Record<string, string> = {};
+for (const [docType, data] of Object.entries(toBeSigned)) {
+  signatures[docType] = await externalSigner.signES256(data); // e.g. a remote HSM
+}
+
+const response = await ISO18013_5.generateResponse(
+  documents,
+  acceptedFields,
+  signatures
+);
 console.log(response);
 ```
 
@@ -380,7 +412,10 @@ sequenceDiagram
     proximity-->>+app: Returns a VerifierRequest
     app->>+app: Shows the requested data and asks for user consent
     alt The user accepts
-        app->>+proximity: Calls generateResponse()
+        app->>+proximity: Calls prepareResponse()
+        proximity-->>+app: Returns the data to be signed
+        app->>+app: Signs the data with an external signer
+        app->>+proximity: Calls generateResponse() with the signatures
         proximity-->>+app: Returns the response
         app->>+proximity: Calls sendResponse()
         proximity->>+verifier: Sends the response
@@ -411,6 +446,7 @@ This table contains the list of error codes that can be thrown by the `ISO18013_
 | START_ERROR               | Android/iOS | An error occurred while starting the engagement                        |
 | SEND_RESPONSE_ERROR       | Android/iOS | An error occurred while sending the response for the verifier app      |
 | SEND_ERROR_RESPONSE_ERROR | Android/iOS | An error occurred while sending the error response to the verifier app |
+| PREPARE_RESPONSE_ERROR    | iOS         | An error occurred while preparing the data to be signed                |
 | GENERATE_RESPONSE_ERROR   | Android/iOS | An error occurred while generating the response for the verifier app   |
 | CLOSE_ERROR               | Android     | An error occurred while closing the required resources                 |
 | EUNSPECIFIED              | Android     | Default error when no other error is specified                         |

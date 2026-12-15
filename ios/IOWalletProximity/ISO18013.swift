@@ -326,19 +326,38 @@ public class ISO18013 : @unchecked Sendable {
 extension ISO18013 {
     
     /**
-     * Generate DeviceResponse to request for data from the reader.
+     * Generate the data to be signed by an external signer (e.g. a remote HSM) for the device authentication of each document.
+     * Each value is the CBOR encoded COSE Sig_structure of the DeviceAuthentication which must be signed with ES256 (ECDSA P-256 with SHA-256).
+     * The signatures can then be fed to ``generateDeviceResponse(items:documents:signatures:)`` with the same items and documents.
      *
      * - Parameters:
      *   - items: json of map of [documentType: [nameSpace: [elementIdentifier: allowed]]]
      *   - documents: List of documents.
-     *   - sessionTranscript: optional CBOR encoded session transcript
+     *   - sessionTranscript: CBOR encoded session transcript. When nil, the session transcript of the current proximity session is used.
+     *
+     * - Returns: A map of [documentType: data to be signed]
+     */
+    public func generateDeviceAuthenticationToBeSigned(items: [String: [String: [String: Bool]]]?,
+                                                       documents: [ProximityDocument]?,
+                                                       sessionTranscript: [UInt8]?) throws -> [String: [UInt8]] {
+        return try Proximity.shared.generateDeviceAuthenticationToBeSigned(items: items, documents: documents, sessionTranscript: sessionTranscript)
+    }
+    
+    /**
+     * Generate DeviceResponse using device signatures computed by an external signer
+     * over the data returned by ``generateDeviceAuthenticationToBeSigned(items:documents:sessionTranscript:)``.
+     *
+     * - Parameters:
+     *   - items: json of map of [documentType: [nameSpace: [elementIdentifier: allowed]]]
+     *   - documents: List of documents.
+     *   - signatures: map of [documentType: ES256 signature], each signature either in raw (r||s) or DER representation
      *
      * - Returns: A CBOR-encoded DeviceResponse object
      */
     public func generateDeviceResponse(items: [String: [String: [String: Bool]]]?,
-                                               documents: [ProximityDocument]?,
-                                       sessionTranscript: [UInt8]?) throws -> [UInt8] {
-        return try Proximity.shared.generateDeviceResponse(items: items, documents: documents, sessionTranscript: sessionTranscript)
+                                       documents: [ProximityDocument]?,
+                                       signatures: [String: [UInt8]]) throws -> [UInt8] {
+        return try Proximity.shared.generateDeviceResponse(items: items, documents: documents, signatures: signatures)
     }
     
     //  Responds to a request for data from the reader with deviceResponse.
@@ -353,22 +372,6 @@ extension ISO18013 {
     //      - error: SessionDataStatus
     public func errorPresentation(_ error: SessionDataStatus) throws {
         return try Proximity.shared.errorPresentation(error)
-    }
-    
-    /**
-     * Generate DeviceResponse to request for data from the reader.
-     *
-     * - Parameters:
-     *   - items: json of map of [documentType: [nameSpace: [elementIdentifier: allowed]]] as String
-     *   - documents: List of documents.
-     *   - sessionTranscript: optional CBOR encoded session transcript
-     *
-     * - Returns: A CBOR-encoded DeviceResponse object
-     */
-    public func generateDeviceResponseFromJson(items: String?,
-                                               documents: [ProximityDocument]?,
-                                               sessionTranscript: [UInt8]?) throws -> [UInt8] {
-        return try Proximity.shared.generateDeviceResponseFromJson(items: items, documents: documents, sessionTranscript: sessionTranscript)
     }
     
     //  Retrives state of BLE

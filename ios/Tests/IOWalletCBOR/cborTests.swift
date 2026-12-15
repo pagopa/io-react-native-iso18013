@@ -205,26 +205,27 @@ final class cborTests: XCTestCase {
 
     }
 
-    func testSignAndVerifySecKey() {
-        guard let secPrivateKey = try? generatePrivateKey(keyTag: "testSecKey") else {
-            XCTFail("secPrivateKey creation failed")
-            return
+    func testSignAndVerifySecKey() throws {
+        let secPrivateKey = try XCTUnwrap(try generatePrivateKey(keyTag: "testSecKey"))
+        let secPublicKey = try XCTUnwrap(SecKeyCopyPublicKey(secPrivateKey))
+        let publicKeyData = try XCTUnwrap(SecKeyCopyExternalRepresentation(secPublicKey, nil) as Data?)
+        let publicKey = IOWalletCBORCoseKey(crv: .p256, x963Representation: publicKeyData)
+
+        let data = try XCTUnwrap("helloworld".data(using: .utf8))
+
+        let toBeSigned = CborCose.sign1ToBeSigned(payload: data)
+
+        var error: Unmanaged<CFError>?
+        guard let signature = SecKeyCreateSignature(
+            secPrivateKey, .ecdsaSignatureMessageX962SHA256, toBeSigned as CFData, &error) as Data?
+        else {
+            throw error!.takeRetainedValue() as Error
         }
 
-        guard let privateKey = IOWalletCBORCoseKeyPrivate(crv: .p256, secKey: secPrivateKey) else {
-            return
-        }
+        // SecKeyCreateSignature returns a DER encoded signature
+        let signed = try CborCose.sign1(payload: data, signature: signature)
 
-        guard let data = "helloworld".data(using: .utf8) else {
-            return
-        }
-
-        let signed = CborCose.sign(data: data, privateKey: privateKey)
-
-        let isValid = CborCose.verify(data: signed, publicKey: privateKey.key)
-
-        XCTAssert(isValid == true)
-
+        XCTAssert(CborCose.verify(data: signed, publicKey: publicKey))
     }
 
     func testVerifyAndroidLeadingZeroesJWK() {
@@ -256,39 +257,23 @@ final class cborTests: XCTestCase {
         XCTAssert(isValid == true)
     }
 
-    func testSignAndVerifyWithJwk() {
-        guard
-            let privateKey = CborCose.createSecurePrivateKey(
-                curve: .p256, forceSecureEnclave: false)
-        else {
-            XCTFail("privateKey creation failed")
-            return
-        }
+    func testSignAndVerifyWithJwk() throws {
+        let privateKey = P256.Signing.PrivateKey()
+        let publicKey = IOWalletCBORCoseKey(crv: .p256, x963Representation: privateKey.publicKey.x963Representation)
 
-        guard let data = "helloworld".data(using: .utf8) else {
-            return
-        }
+        let data = try XCTUnwrap("helloworld".data(using: .utf8))
 
-        let signed = CborCose.sign(data: data, privateKey: privateKey)
+        let signature = try privateKey.signature(for: CborCose.sign1ToBeSigned(payload: data))
 
-        let isValid = CborCose.verify(data: signed, publicKey: privateKey.key)
+        let signed = try CborCose.sign1(payload: data, signature: signature.rawRepresentation)
 
-        XCTAssert(isValid == true)
+        XCTAssert(CborCose.verify(data: signed, publicKey: publicKey))
 
-        guard let jwk = privateKey.key.toJWK() else {
-            XCTFail("public key jwk encoding failed")
-            return
-        }
+        let jwk = try XCTUnwrap(publicKey.toJWK(), "public key jwk encoding failed")
 
-        guard let publicKeyFromJwk = IOWalletCBORCoseKey(jwk: jwk) else {
-            XCTFail("public key jwk decoding failed")
-            return
-        }
+        let publicKeyFromJwk = try XCTUnwrap(IOWalletCBORCoseKey(jwk: jwk), "public key jwk decoding failed")
 
-        let isValid2 = CborCose.verify(data: signed, publicKey: publicKeyFromJwk)
-
-        XCTAssert(isValid2 == true)
-
+        XCTAssert(CborCose.verify(data: signed, publicKey: publicKeyFromJwk))
     }
 
     func testAndroidVerify() {
@@ -361,118 +346,6 @@ final class cborTests: XCTestCase {
             XCTFail("coseKey to jwk encoding failed")
             return
         }
-    }
-
-    func testCoseKeyPrivateNormalEncoding() {
-        guard
-            let deviceKey = CborCose.createSecurePrivateKey(curve: .p384, forceSecureEnclave: false)
-        else {
-            XCTFail("coseKey creation failed")
-            return
-        }
-
-        let encodedDeviceKey = deviceKey.encode()
-
-        guard let decodedDeviceKey = IOWalletCBORCoseKeyPrivate(data: encodedDeviceKey) else {
-            XCTFail("coseKey decoding failed")
-            return
-        }
-
-        XCTAssert(decodedDeviceKey.secureEnclaveKeyID == nil)
-
-        XCTAssert(decodedDeviceKey.getx963Representation() == deviceKey.getx963Representation())
-
-        let dataToSignString = "this is test data"
-
-        let dataToSign = dataToSignString.data(using: .utf8)!
-
-        let coseObject = try! Cose.makeCoseSign1(
-            payloadData: dataToSign, deviceKey: deviceKey.coseKeyPrivate, alg: .es384)
-
-        let isValid = try? coseObject.validateCoseSign1(
-            publicKey_x963: decodedDeviceKey.key.getx963Representation())
-
-        let coseObject1 = try! Cose.makeCoseSign1(
-            payloadData: dataToSign, deviceKey: decodedDeviceKey.coseKeyPrivate, alg: .es384)
-
-        let isValid1 = try? coseObject1.validateCoseSign1(
-            publicKey_x963: deviceKey.key.getx963Representation())
-
-        XCTAssert(isValid == true)
-        XCTAssert(isValid1 == true)
-
-    }
-
-    func testCoseKeyPrivateSecureEnclaveEncoding() {
-        guard let deviceKey = CborCose.createSecurePrivateKey() else {
-            XCTFail("coseKey creation failed")
-            return
-        }
-
-        let encodedDeviceKey = deviceKey.encode()
-
-        guard let decodedDeviceKey = IOWalletCBORCoseKeyPrivate(data: encodedDeviceKey) else {
-            XCTFail("coseKey decoding failed")
-            return
-        }
-
-        XCTAssert(decodedDeviceKey.secureEnclaveKeyID != nil)
-
-        XCTAssert(decodedDeviceKey.secureEnclaveKeyID == deviceKey.secureEnclaveKeyID)
-
-        let dataToSignString = "this is test data"
-
-        let dataToSign = dataToSignString.data(using: .utf8)!
-
-        let coseObject = try! Cose.makeCoseSign1(
-            payloadData: dataToSign, deviceKey: deviceKey.coseKeyPrivate, alg: .es256)
-
-        let isValid = try? coseObject.validateCoseSign1(
-            publicKey_x963: decodedDeviceKey.key.getx963Representation())
-
-        let coseObject1 = try! Cose.makeCoseSign1(
-            payloadData: dataToSign, deviceKey: decodedDeviceKey.coseKeyPrivate, alg: .es256)
-
-        let isValid1 = try? coseObject1.validateCoseSign1(
-            publicKey_x963: deviceKey.key.getx963Representation())
-
-        XCTAssert(isValid == true)
-        XCTAssert(isValid1 == true)
-
-    }
-
-    func testSignData() {
-        let dataToSignString = "this is test data"
-
-        let dataToSign = dataToSignString.data(using: .utf8)!
-
-        let privateKey = IOWalletCBORCoseKeyPrivate(crv: .p256)
-        let publicKey = privateKey.key
-
-        let coseObject = try! Cose.makeCoseSign1(
-            payloadData: dataToSign, deviceKey: privateKey.coseKeyPrivate, alg: .es256)
-
-        let coseEncoded = coseObject.encode(options: CBOROptions())
-
-        guard let coseDecodedCbor = try? CBOR.decode(coseEncoded) else {
-            XCTFail("cbor decoding failed")
-            return
-        }
-
-        guard let coseDecoded = Cose(type: .sign1, cbor: coseDecodedCbor) else {
-            XCTFail("cose init failed")
-            return
-        }
-
-        guard
-            let isValidSignature = try? coseDecoded.validateCoseSign1(
-                publicKey_x963: publicKey.getx963Representation())
-        else {
-            XCTFail("validateCoseSign1 failed with exception")
-            return
-        }
-
-        XCTAssert(isValidSignature)
     }
 
     func testSignedData() {
@@ -554,25 +427,32 @@ final class cborTests: XCTestCase {
         XCTAssert(stringPayload == payloadToVerify)
     }
 
-    func testCoseSign() {
-        let payloadToSignString = "this is test data"
-        guard let payloadToSign = payloadToSignString.data(using: .utf8) else {
-            XCTFail("failed to utf8encode string")
-            return
+    func testCoseSign() throws {
+        let payloadToSign = try XCTUnwrap("this is test data".data(using: .utf8))
+
+        let privateKey = P256.Signing.PrivateKey()
+        let publicKey = IOWalletCBORCoseKey(crv: .p256, x963Representation: privateKey.publicKey.x963Representation)
+
+        let toBeSigned = CborCose.sign1ToBeSigned(payload: payloadToSign)
+
+        for derEncoded in [false, true] {
+            let signature = try privateKey.signature(for: toBeSigned)
+            let signedPayload = try CborCose.sign1(
+                payload: payloadToSign,
+                signature: derEncoded ? signature.derRepresentation : signature.rawRepresentation)
+
+            XCTAssert(CborCose.verify(data: signedPayload, publicKey: publicKey))
+
+            let otherPublicKey = IOWalletCBORCoseKey(
+                crv: .p256, x963Representation: P256.Signing.PrivateKey().publicKey.x963Representation)
+            XCTAssertFalse(CborCose.verify(data: signedPayload, publicKey: otherPublicKey))
         }
+    }
 
-        guard let privateKey = CborCose.createSecurePrivateKey() else {
-            XCTFail("failed to create private key")
-            return
-        }
+    func testCoseSignInvalidSignatureThrows() {
+        let payloadToSign = Data("this is test data".utf8)
 
-        let signedPayload = CborCose.sign(data: payloadToSign, privateKey: privateKey)
-
-        let publicKey = privateKey.key
-
-        let verified = CborCose.verify(data: signedPayload, publicKey: publicKey)
-
-        XCTAssert(verified)
+        XCTAssertThrowsError(try CborCose.sign1(payload: payloadToSign, signature: Data(repeating: 1, count: 10)))
     }
 
     func testDecodeCBORDocuments() {

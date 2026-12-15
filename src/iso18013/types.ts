@@ -3,17 +3,30 @@
  */
 
 /**
- * Documents type to be used in the {@link generateResponse} for ISO18013-5 and {@link generateOID4VPDeviceResponse} for ISO18013-7.
+ * Documents type to be used in the ISO18013-5 and ISO18013-7 response generation functions.
+ * The SDK doesn't sign the device authentication, thus no key reference is required: the signatures are computed by
+ * an external signer (e.g. a remote HSM) over the data returned by the prepare functions.
  * It contains:
  * - issuerSignedContent which is a base64 or base64url encoded string representing the credential;
- * - alias which is the alias of the key used to sign the credential;
  * - docType which is the document type.
  */
 export type RequestedDocument = {
   issuerSignedContent: string;
-  alias: string;
   docType: string;
 };
+
+/**
+ * Data to be signed for each document to be presented. It maps each docType to the base64 encoded data to be signed.
+ * The data is the CBOR encoded COSE Sig_structure of the DeviceAuthentication and must be signed with
+ * ES256 (ECDSA P-256 with SHA-256) by the device key bound to the credential.
+ */
+export type DataToBeSigned = Record<string, string>;
+
+/**
+ * Signatures computed by an external signer over the {@link DataToBeSigned}.
+ * It maps each docType to its base64 or base64url encoded ES256 signature, either in raw (r||s) or DER representation.
+ */
+export type Signatures = Record<string, string>;
 
 /**
  * This is the type definition for the accepted fields that will be presented to the verifier app.
